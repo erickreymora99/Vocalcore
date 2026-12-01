@@ -1,0 +1,425 @@
+VocalCor — Informe de investigación y rediseño
+Elaborado el 1 de diciembre de 2026 · Destino: Google AI Studio (Android, Kotlin + Jetpack Compose)
+0. Cómo leer este informe
+Qué es. Un informe de investigación que reúne tendencias de desarrollo Android, pedagogía coral y ciencia de la voz, y las convierte en decisiones de diseño y en prompts listos para pegar en AI Studio.
+Qué se consultó. Documentación oficial de Android, Compose y Material (2025–2026); documentación de AI Studio para Android; literatura revisada por pares sobre ejercicios de tracto vocal semiocluido (SOVT), calentamiento vocal, resonancia y pasaje, inicio del sonido (onset), entonación coral y retroalimentación visual; artículos del Choral Journal (ACDA) y del Journal of Singing (NATS); descripciones y reseñas de apps del sector.
+Qué NO se hizo. No hay encuestas propias a coros y directores: no puedo realizarlas ni inventar sus resultados. La sección 10 trae un cuestionario para validar el diseño con coristas reales.
+Niveles de evidencia (aparecen entre corchetes):
+• [A] estudio o revisión con revisión por pares.
+• [B] literatura pedagógica de autoridad (Choral Journal, Journal of Singing, tesis doctorales).
+• [C] práctica habitual de directores, sin respaldo experimental sólido.
+• [D] decisión de diseño mía, no investigada: es modificable.
+Aviso. La app es una herramienta de práctica, no terapia. No debe prometer efectos médicos, y debe indicar que ante dolor, ronquera persistente o mareo se detenga el ejercicio.
+1. Resumen ejecutivo
+1.  VocalCor ya tiene lo más difícil: motor de audio, detección de altura y una progresión pedagógica SOVT → resonancia → puente. El problema es de interfaz y de jerarquía, no de funciones.
+2.  La sensación de «app hecha con IA» viene de cuatro causas verificadas en el código: fuentes estáticas sin pesos reales, uso excesivo de monoespaciada (46 usos), dos acentos sin significado (azul y ámbar) y todo encerrado en cajas redondeadas.
+3.  La estructura de calentamiento que converge en la literatura coral es: cuerpo → respiración → fonación y extensión de rango → resonancia → unificación [B/C]. VocalCor debe mostrarla de forma explícita.
+4.  Los ejercicios SOVT tienen una base teórica y clínica sólida [A], pero su dosificación ideal se apoya sobre todo en impresiones clínicas [A]. La app debe usarlos como primera fase, breves y suaves, sin prometer resultados.
+5.  La fonética aporta tres herramientas concretas: vocales puras en secuencia, consonantes sonoras como apoyo del inicio del sonido (v, z, m, n, ng) y el control de la modificación vocálica cerca del pasaje.
+6.  Los límites del pasaje varían según la fuente y la persona [B]. La app no debe fijarlos: debe usar valores orientativos editables y calibrar con el rango del usuario.
+7.  Un coro no canta en temperamento igual ni en entonación justa de forma estricta [A]. El afinador debe presentarse como aproximación, con tolerancia configurable y separando la deriva del grupo del error por nota.
+8.  La retroalimentación visual ayuda sobre todo a quien afina peor, y a los cantantes entrenados les sirve más una pantalla simple [A]. Por eso: una versión simple por defecto y opciones avanzadas ocultas.
+9.  En lo técnico, Compose 1.13 (noviembre de 2026) dejó estables casi todos los componentes expresivos de Material 3. Si se usan sin personalizar, la app se verá igual que cualquier otra: la identidad debe venir del color, la tipografía y el contenido.
+10.  AI Studio genera proyectos de un solo módulo y una sola actividad, solo Compose, solo cliente. Los prompts de la sección 9 respetan esas restricciones y protegen el motor de audio.
+2. Hallazgos técnicos (Android, 2026)
+Compose 1.13 estable (noviembre de 2026). Incluye formas poligonales (PolygonShape y MorphPolygonShape), desenfoque progresivo y desenfoque configurable en diálogos. Casi todos los componentes expresivos de Material 3 pasaron a estables y las anotaciones experimentales bajaron de 120 a 58. Fuente: blog de Android Developers.
+Novedades de Compose desde Google I/O 2025. Texto con tamaño automático según el contenedor, animateBounds para animar posición y tamaño, comprobaciones de accesibilidad en pruebas, layouts adaptativos con estrategias de reflujo y paneles flotantes, Navigation 3 y gesto de volver predictivo.
+Guía de Google I/O 2026. Según un resumen comunitario (fuente secundaria): layout y scaffold expresivos, sistema de espaciado de 8 dp, listas y menús expresivos, Compose primero. Conviene contrastarlo con la documentación oficial.
+Restricciones de AI Studio para Android. El agente genera un proyecto Gradle con Compose y tema Material 3, arquitectura de una sola actividad con ViewModels; solo se admite un módulo y una actividad, solo Compose (sin XML ni Java), solo cliente (sin servidor), solo teléfono y tableta, y se publica en la pista de pruebas internas de Play.
+Accesibilidad (guía oficial de Android). Texto de cuerpo no menor de 12 sp; contraste mínimo 4,5:1 para texto y 3:1 para elementos no textuales; áreas táctiles de al menos 48 dp separadas por 8 dp o más; descripciones semánticas para lectores de pantalla. Un objetivo de 48 dp equivale a unos 9 mm, y el rango recomendado para pantallas táctiles es de 7 a 10 mm.
+Implicación [D]. Material 3 Expressive aporta el motor de formas y movimiento, pero no identidad. Para no parecer genérica, VocalCor debe definir su propio color, tipografía y jerarquía, y usar los componentes como estructura.
+3. Hallazgos pedagógicos y científicos
+3.1 Arquitectura del calentamiento coral
+• La secuencia que se repite en la literatura y en materiales de formación de directores es: cuerpo, respiración, fonación y extensión de rango, resonancia, unificación [B/C].
+• Smith y Sataloff (Journal of Singing, 2003) señalan como propósitos del calentamiento pasar de la voz hablada a la cantada y preparar la musculatura según los principios de la fisiología del ejercicio. También separan las vocales de las consonantes al inicio para que la voz fluya sobre el aire antes de añadir complejidad [B].
+• Winnie (Choral Journal, 2020) propone integrar técnica vocal y musicalidad en el calentamiento, apoyándose en la relación entre respiración, inicio del sonido y resonancia [B].
+• Un artículo del Choral Journal de octubre de 2025 (McAllen, Forbes, Hughes) describe el calentamiento como una secuencia de actividades de coordinación para los requisitos de un ensayo concreto. Cita a Richard Miller para sostener que el director de coro es un profesor de voz. Añade que el calentamiento se ha asociado con canto más resonante y afinado en ciertos contextos, y con efectos sobre la presión umbral de fonación que varían entre individuos [B].
+• Otros hallazgos prácticos: empezar con ejercicios ligeros en rango limitado y progresar; trabajar la técnica a mezzoforte, nivel de máxima eficiencia según una fuente pedagógica [B/C]; y no dejar sin explicar el propósito de cada ejercicio, que una guía para directores cita como error frecuente [C].
+• Una plantilla de cinco minutos, circulada entre docentes, reparte el tiempo así: alineación 30 s, respiración 30 s, SOVT 1 min, resonancia 1 min, unificación vocálica 1 min [C].
+Lo que dice la evidencia empírica. Una revisión sistemática del calentamiento y enfriamiento vocal encontró pocos estudios y metodologías muy distintas. Un estudio de 2024 con 28 estudiantes tras 20 minutos de calentamiento halló menor jitter y shimmer y una estimación mayor de presión subglótica, y señala que los resultados sobre la presión umbral de fonación son inconsistentes entre estudios [A]. Un estudio piloto con 16 cantantes de ópera encontró mejoras en el tiempo máximo de fonación al añadir calentamiento de músculos inspiratorios; es una muestra pequeña y no debe usarse como base del producto [A].
+3.2 Ejercicios de tracto vocal semiocluido (SOVT)
+• Mecanismo. Titze (2006) modeló que una semioclusión en los labios eleva las presiones supraglótica e intraglótica y aumenta la interacción fuente-tracto. La inertancia del tracto reduce la presión necesaria para iniciar la fonación [A].
+• Qué cuenta como SOVT. Trinos de lengua y de labios, «raspberries», fonación en tubo o pajita, murmullo (hum), fricativas sonoras y vocales redondeadas como /o/ y /u/ [A].
+• Evidencia clínica. Dos protocolos (fonación en tubo de resistencia y ejercicios de función vocal) han mostrado eficacia comparable en ensayos clínicos aleatorizados [A]. En singers, la fonación en tubos sumergidos más vocalización mejoró parámetros acústicos y redujo el esfuerzo percibido [A].
+• Presiones. Las presiones intraorales de trece gestos SOVT oscilaron entre 0,1 y 1,0 kPa y variaron según el gesto y la persona [A].
+• Dosificación. Gran parte de la evidencia sobre frecuencia y número de sesiones se basa sobre todo en impresiones clínicas [A].
+• Cautela. En una tesis sobre telepráctica, la fonación en pajita dentro de un vaso de agua aumentó la percepción de tensión según evaluadores expertos [B]. Es un dato aislado, pero invita a no incluir inmersión profunda como ejercicio predeterminado.
+3.3 Fonética: vocales y consonantes
+• Secuencia de cinco vocales puras. El Choral Journal (mayo de 2025) describe la secuencia común /i/, /ɛ/, /ɑ/, /ɔ/, /u/ («ee, eh, ah, oh, oo») como práctica diaria, con paladar blando elevado en /i/ y /u/ [B/C]. En español, el sistema [i e a o u] ya coincide con las vocales puras del canto coral en latín e italiano [D].
+• Alternativa. Un director propone comenzar siempre por /u/ y descender, con la secuencia noo, nee, noh, neh, naw, y sin ensanchar los labios al pasar de /u/ a /i/ [C].
+• Vocales altas. /o/ y /u/ favorecen una laringe baja y un tracto amplio, por eso se usan al reconstruir la técnica; permitir la modificación demasiado pronto diluye la definición de la vocal y el equilibrio del coro [B/C].
+• Unificación. El método del «arcoíris de vocales» unifica la forma desde [i] adelante hasta [u] atrás, pero sacrifica claridad del texto [B].
+• Consonantes como herramienta. Las fricativas sonoras y las nasales (v, z, m, n, ng) funcionan a la vez como SOVT y como apoyo para iniciar el sonido [A/C].
+3.4 Inicio del sonido (onset)
+• Se reconocen tres categorías: suave o coordinado, duro y aspirado (con aire) [A].
+• Un estudio con videoendoscopia de alta velocidad asoció la fonación presionada con mayor velocidad de cierre y cierre glótico completo [A].
+• Una encuesta a cantantes universitarios halló que el 78 % había oído que el inicio coordinado es el ideal, pero con mucha discrepancia entre docentes [B].
+• Una recomendación de un director seleccionado para la convención nacional de la ACDA es ensayar primero con una consonante sonora al inicio (v, z, m, n) y pasar después a la vocal sola cuando el inicio esté equilibrado [C].
+3.5 Registro, pasaje y modificación vocálica
+• Acoplamiento F1/H2. Cuando el segundo armónico se acerca al primer formante se produce un cambio tímbrico fuerte; en tenores profesionales el protagonismo pasa de F1 a F2 o al formante del cantante al cruzar el pasaje (Miller, Bozeman) [A/B].
+• Estrategia por zona (Nix). Bajo el pasaje se ajusta un armónico al F1 de la vocal; en el pasaje y por encima se alarga el tracto (labios protruidos o laringe algo más baja) para acercar un armónico superior a un F2 más bajo o al formante del cantante [B].
+• Sopranos. Afinan R1 a la fundamental en las notas agudas; en el registro de silbido, a partir de aproximadamente do6, pueden afinar R2 [A/B]. Un estudio perceptivo halló que, para algunas vocales, la afinación de formantes resultó beneficiosa a frecuencias más bajas de lo esperado [A].
+• Voces graves. Bajos y barítonos rara vez pueden reforzar la fundamental con un formante; su recurso es el formante del cantante (2500–3000 Hz) por laringe baja y faringe amplia [B].
+• Frecuencia del pasaje en coristas. En un estudio de 67 coristas, los pasajes identificados en el perfil de rango vocal fueron más frecuentes en sopranos y tenores que en contraltos y bajos [A].
+Zonas orientativas (las fuentes no coinciden entre sí) [B/C]:
+Voz
+Primer pasaje
+Segundo pasaje
+Soprano
+fa4 / fa♯4 (algunas fuentes mi4)
+fa5 – sol5
+Mezzosoprano
+mi4 / fa4
+mi5 / fa5
+Contralto/alto
+sin datos fiables (usar valores de mezzo menos 1–2 semitonos) [D]
+ídem [D]
+Tenor
+do♯4 – re4 (hasta mi4)
+fa♯4 – sol4 (hasta la4)
+Barítono
+si♭3 / si3
+mi♭4 / mi4
+Bajo
+la♭3 / la3
+re♭4 / re4
+Una fuente lista el primer pasaje del tenor cerca de re3, valor que contradice a las demás: por eso estos números nunca deben fijarse en el código.
+3.6 Entonación coral
+• En un estudio longitudinal con un quinteto a cappella, la afinación individual quedó más cerca del temperamento igual que de la entonación justa; las terceras mayores se acercaron algo a la justa y las terceras menores al temperamento igual. La literatura previa es contradictoria [A].
+• Howard calcula que, si los cantantes derivan sus alturas en entonación justa, la tonalidad puede derivar a lo largo de la obra. La deriva es un fenómeno conocido pero sus causas siguen sin estar claras, y no siempre es hacia abajo [A/B].
+• Un trabajo de análisis automático (ISMIR 2019) usa una rejilla de temperamento igual como aproximación «útil» aunque no ideal para el coro, y separa la deriva horizontal del error vertical con un desplazamiento adaptativo de la rejilla [A].
+3.7 Retroalimentación visual
+• En un estudio de 2007, la retroalimentación visual en tiempo real mejoró la exactitud tonal; la carga cognitiva de leer la pantalla fue un factor, y quienes tenían formación obtuvieron más beneficio con un diseño más simple [A].
+• Una revisión recoge que la retroalimentación visual sin conocimiento del resultado no mejoró la igualación de alturas, que los principiantes se benefician más que los avanzados y que el rendimiento tendía a empeorar justo al recibir la retroalimentación [A].
+• En cantantes de afinación deficiente, la retroalimentación visual mejoró sobre todo melodías de cuatro notas [A]. Una tesis de 2016 no halló efecto sobre medidas de control vocal [A].
+3.8 Lo que la evidencia no respalda
+1.  Que un calentamiento «prevenga lesiones»: los efectos medidos son heterogéneos [A].
+2.  Una dosis exacta de SOVT: se basa sobre todo en impresiones clínicas [A].
+3.  Que la afinación de formantes, estudiada sobre todo en solistas, funcione igual en un coro [A/B].
+4.  Notas fijas de pasaje para cada voz [B].
+5.  Que el temperamento igual o la entonación justa sea «lo correcto» para un coro [A].
+6.  Que cualquier secuencia concreta sea la única válida: gran parte es práctica de directores [C].
+7.  Que el detector de altura sea infalible: una reseña de una app de canto señala errores por armónicos y octavas [C]. La app debe mostrar confianza de la medición.
+4. Qué hacen otras apps (muestra limitada de la App Store)
+• Voxwarm: mide el rango, transpone los calentamientos a él, suena el piano, se detiene y el usuario canta con retroalimentación en vivo; funciona sin conexión y sin cuenta.
+• Piano for Singers: modo libre y modo de piano automático; interfaz rápida y sin distracciones.
+• Appcompanist: acompañante de piano con más de 1000 ejercicios vocales y 75 acompañamientos completos; suscripción de pago. Un docente de coro lo describe como cambio importante para ensayos y seccionales.
+• Harmony Helper: aislamiento de cuerdas y seguimiento de altura en tiempo real; planes para director.
+• VocalCentric: plataforma de ensayo de coro (partes, grabaciones, comentarios de director).
+• VocalWarmUp2: calentamientos de 15 minutos con bases rítmicas diseñadas por un director premiado.
+Hueco observado (en esta muestra) [D]. No vi ninguna app que combine una secuencia de calentamiento alineada con la pedagogía coral, explicación del propósito de cada ejercicio, y vista distinta para director y corista. Ese es el espacio de VocalCor.
+5. Decisiones de diseño derivadas
+Hallazgo
+Decisión
+Nivel
+Secuencia cuerpo-respiración-fonación-resonancia-unificación
+La barra de progreso de cada sesión muestra la fase actual con esos nombres
+B/C
+No explicar el propósito es un error frecuente
+Cada ejercicio muestra una línea de «por qué» y una de «cómo»
+C
+SOVT con base teórica, dosis incierta
+Fase SOVT breve (60–90 s por defecto), editable, sin promesas médicas
+A/D
+Vocales puras y sus secuencias
+Las sílabas de cada ejercicio se muestran con vocal en grande e IPA pequeña
+B/C
+Modificación temprana daña el equilibrio
+La modificación guiada es opcional y está apagada por defecto
+B
+Pasaje variable entre fuentes y personas
+Zonas editables, calibradas con la prueba de tesitura del usuario
+B
+Temperamento igual como aproximación
+Cents sobre temperamento igual con tolerancia configurable y aviso de que es aproximación
+A
+Deriva y error por nota son cosas distintas
+Dos indicadores separados: «deriva del grupo» y «precisión por nota»
+A
+La visualización compleja aumenta la carga cognitiva
+Vista simple por defecto; detalle bajo demanda
+A
+Principiantes ganan más con feedback visual
+Modo «Estudio» con feedback en vivo; modo «Director» con vista limpia
+A
+Texto de cuerpo no menor de 12 sp; áreas de 48 dp
+Mínimos obligatorios en todo el tema
+Guía oficial
+Material 3 sin personalizar parece genérico
+Identidad propia: papel y tinta, un acento con significado
+D
+6. Producto: estructura de pantallas [D]
+Navegación: 3 pestañas más Ajustes como icono.
+1.  Ensayo. Reproductor de sesión. Protagonista: la nota actual (60–72 sp, serif) con la sílaba como segundo nivel. Contorno melódico que ocupa el espacio libre. Barra de fases arriba. Abajo solo transporte: Grave, Empezar/Parar, Agudo. Todo lo demás dentro de un panel «Más» agrupado por Sonido, Tempo y Pasos (Repetir, Fijar, Invertir; «Bajar» se renombra «Invertir» para no confundirlo con «Grave»).
+2.  Biblioteca. Lista de rutinas estándar y personalizadas con número, nombre, duración y puntos de fase. Una acción principal por fila; «Ver fases» se despliega en la misma fila. Progreso como segundo segmento.
+3.  Voz. Afinador, tesitura y oído. En el afinador, la nota detectada gigante con cents al lado, una traza de la altura cantada sobre una línea de la nota objetivo que se desplaza en el tiempo, y un indicador de confianza de la medición.
+4.  Ajustes. Icono arriba a la derecha; cuatro secciones: Sonido, Voz, Apariencia, Datos.
+Dos perfiles, elegidos en el primer arranque y recordados. Corista: nota, sílaba y contorno. Director: añade franja de cuerdas con color por voz, gesto a pedir y zona de pasaje por cuerda. El modo Atril (nota gigante, pantalla encendida) es la vista predeterminada de ensayo en tableta.
+7. Sistema visual [D, con contrastes verificados]
+Dirección: «Partitura de ensayo». Papel y tinta; un solo acento con significado; sin degradados de fondo ni brillos; una serif con pesos reales para notas y títulos; una sans de alta legibilidad para la interfaz; monoespaciada solo para Hz y cents.
+Modo oscuro (grafito cálido).
+Token
+Valor
+Contraste sobre fondo
+Fondo
+#12100E
+—
+Superficie
+#1A1816
+—
+Superficie alta
+#242120
+—
+Tinta
+#F2ECE2
+16,2:1
+Tinta secundaria
+#B0A79A
+8,0:1
+Acento (lo que suena ahora)
+#E9B24F
+9,9:1
+En afinación
+#86C99B
+9,8:1
+Fuera de afinación
+#E5806E
+6,9:1
+Línea fina (decorativa)
+#4A443E
+usar #6A635B donde deba cumplir 3:1
+Modo claro (papel crema).
+Token
+Valor
+Contraste sobre fondo
+Fondo
+#F6F1E7
+—
+Superficie
+#FFFDF8
+—
+Superficie alta
+#EFE8DA
+—
+Tinta
+#1D1A16
+15,4:1
+Tinta secundaria
+#5E564B
+6,4:1
+Acento
+#8F5400
+5,4:1 (con texto blanco encima: 6,1:1)
+En afinación
+#2F7A4B
+4,7:1
+Fuera de afinación
+#B3412F
+5,0:1
+Colores por cuerda (solo donde se habla de voces). Oscuro: soprano #C48BA8, alto #5FB3A6, tenor #7FA3D6, bajo #A4B35E (6,9 a 8,3:1). Claro: soprano #9A4F78, alto #2F7F73, tenor #3E63A3, bajo #6B7A22 (4,2 a 5,3:1). En modo claro, alto y bajo quedan algo por debajo de 4,5:1: úsalos como relleno o gráfico (cumplen 3:1) y pon el texto en tinta. Se evita el dorado en las cuerdas para no competir con el acento.
+Semántica del color. Ámbar = lo que suena ahora o la nota objetivo. Verde y coral solo en el afinador. Todo lo demás en neutros.
+Tipografía. Serif con variantes reales para notas y títulos (por ejemplo Source Serif 4, con licencia abierta; verifica disponibilidad). Sans de alta legibilidad para la interfaz (por ejemplo Atkinson Hyperlegible; verifica disponibilidad). JetBrains Mono solo para Hz y cents. Cuerpo 14–16 sp, etiquetas no menores de 12 sp, nota en Ensayo y Voz a 60–72 sp. Las fuentes actuales son estáticas (un solo archivo por familia repetido para varios pesos), por eso hoy todos los pesos se ven iguales.
+Forma y espacio. Dos radios de esquina (pequeño y grande), no cinco; espaciado en múltiplos de 8 dp; bordes solo para separar; tarjeta elevada únicamente para el transporte y los paneles. Se elimina la imagen de sala de concierto con humo de la pantalla Rutinas.
+8. Modelo pedagógico de contenido [B/C/D]
+Rutina base «Calentamiento coral de 10 minutos». Cada fase muestra su nombre, su propósito en una línea y su técnica en otra.
+Fase
+Tiempo
+Ejercicio y fonética
+Parámetros por defecto
+1. Cuerpo y alineación
+45 s
+Sin sonido: pies, rodillas sueltas, hombros, cuello
+Texto guía, sin audio
+2. Respiración
+45 s
+Expansión costal en silencio; pulsos con /s/ o /ʃ/
+Pulsos a 60–80 ppm, sin tono
+3. Encendido SOVT
+90 s
+Trino de labios, hum /m/, fricativa sonora /v/ o /z/, sirena suave
+Centro de la zona cómoda, suave, glissando de quinta, descender primero
+4. Inicio del sonido
+60 s
+m–u, z–a, ng–a, nota repetida corta
+Tres alturas dentro de la zona cómoda, cinco notas iguales a 72–88 ppm
+5. Resonancia
+90 s
+/m/, /n/, /ŋ/ + vocal; cinco notas descendentes 5-4-3-2-1 sobre «nu»
+Semitono a semitono, legato, 80–96 ppm
+6. Extensión y puente
+90 s
+Arpegios 1-3-5-3-1 y 1-3-5-8-5-3-1 con vocal estable
+Sube un semitono por repetición; aviso al acercarse al pasaje; tope configurable
+7. Agilidad
+60 s
+1-2-3-4-5-4-3-2-1 en legato y en staccato suave
+80–112 ppm
+8. Unificación
+90 s
+Secuencia /u i ɛ ɑ ɔ/ (en español [u i e a o]) sobre una nota y sobre cinco notas; igualar la vocal entre cuerdas
+Un tono sostenido, luego acordes simples
+9. Enfriamiento
+30 s
+Hum descendente suave, habla relajada
+Descenso de tercera o quinta
+Versión de 5 minutos [C]: Cuerpo (30 s), Respiración (30 s), SOVT (60 s), Resonancia (60 s) y Unificación (60 s).
+Reglas de seguridad y de contenido [D]
+• Empezar siempre en la zona cómoda de cada cuerda y ampliar de un semitono en un semitono.
+• En el perfil Corista, el tope de la fase 6 es la zona de pasaje más 3 semitonos.
+• Dinámica por defecto de mezzoforte o más suave; la app nunca pide volumen alto.
+• La modificación vocálica cerca del pasaje es opcional (solo Director) y está apagada por defecto.
+• SOVT breve (60–90 s, editable); sin inmersión profunda en agua como ejercicio predeterminado.
+• Aviso visible: «Si sientes dolor, mareo o ronquera, detente».
+• Las zonas de pasaje son orientativas y editables; no se fijan en el código.
+• La vocal se muestra en grande con IPA pequeña. Predeterminado: [i e a o u]; opción de /ɛ ɔ/ para quien siga la tradición anglosajona.
+Campos de datos por ejercicio: id, fase, nombre, propósito (una línea), técnica (una línea), gesto del director, sílabas con vocal e IPA, patrón en grados de la escala, duración de la nota, tempo, dirección (descender primero o no), paso en semitonos, rango relativo a la zona cómoda, dinámica, aviso de seguridad y nivel de evidencia (oculto salvo en el modo director avanzado).
+Afinador [D]. Verde dentro de ±20 cents; tinta neutra entre 20 y 40; coral más allá de 40. La tolerancia es editable (10–50 cents) y no proviene de un estándar de la literatura. Se muestra la confianza de la medición. Dos indicadores separados: «precisión por nota» y «deriva» (promedio de las últimas 8 notas respecto al objetivo). Texto de ayuda: «Referencia: temperamento igual; los coros ajustan las terceras». Referencia A4 configurable de 415 a 446 Hz.
+9. Prompts para Google AI Studio
+Cómo usarlos. Pega un prompt por turno en el chat de AI Studio (proyecto Android), en orden. Revisa el resultado en el emulador o en tu teléfono antes del siguiente. Descarga el ZIP entre fases para tener copia. Si aparece un error, pega el mensaje completo. Si el agente dice que no puede añadir los archivos de fuente, súbelos tú a la carpeta de recursos y vuelve a pedir la fase 1.
+Prompt 0 — Contexto y reglas (pegar primero)
+Eres un ingeniero Android senior y diseñador de producto. Vas a REDISEÑAR LA INTERFAZ de la app VocalCor (calentamiento vocal para coros) sin romper su lógica.
+
+RESTRICCIONES TÉCNICAS (obligatorias)
+- Proyecto de un solo módulo y una sola Activity, Kotlin + Jetpack Compose + Material 3. Sin XML, sin Java, sin servidor, sin nuevas dependencias de red. Debe funcionar sin conexión.
+- NO modificar la lógica de audio ni de datos: ChoralSynthEngine.kt, PitchDetectorEngine.kt, Sf2SoundFontLoader.kt, PlaybackForegroundService.kt, VocalCorDatabase.kt, PreferencesRepository.kt. En VocalCorViewModel.kt solo añadir estado o funciones nuevas si una pantalla lo necesita, sin cambiar las existentes.
+- Conservar todos los testTag existentes (por ejemplo melody_canvas, satb_unified_strip, pedagogy_panel) y las funciones de las pantallas actuales.
+- Cambios por fases: haz solo lo que pida cada prompt. Al terminar cada uno, lista los archivos modificados y por qué.
+
+PRINCIPIOS DE DISEÑO
+- Dirección «Partitura de ensayo»: papel y tinta, sin degradados de fondo ni brillos, sin imágenes decorativas.
+- Un único acento (ámbar) que significa «lo que suena ahora» o «nota objetivo». Verde y coral solo en el afinador. Todo lo demás, neutros cálidos. Los colores de las cuatro cuerdas (S, A, T, B) solo donde se muestren voces.
+- Un protagonista por pantalla. Separar con espacio y líneas finas, no con tarjetas con borde.
+- Dos radios de esquina (pequeño 8 dp, grande 16 dp) y espaciado en múltiplos de 8 dp.
+
+ACCESIBILIDAD (obligatoria y verificable)
+- Ningún texto menor de 12 sp; cuerpo de 14 a 16 sp. Contraste 4,5:1 para texto y 3:1 para elementos no textuales. Áreas táctiles mínimas de 48 dp separadas 8 dp. Descripciones semánticas en iconos. Respetar el escalado de fuente del sistema. Tema claro y oscuro automático.
+
+Si algo de esto es imposible con las restricciones de AI Studio, dilo antes de implementar y propón la alternativa más cercana. No inventes archivos que no existan.
+Prompt 1 — Sistema visual
+FASE 1: SISTEMA VISUAL. Modifica solo ui/theme/Color.kt, Type.kt, Theme.kt y los recursos de fuentes.
+
+1) Color.kt: reemplaza la paleta por estos tokens y borra los antiguos que ya no se usen (actualiza todos los usos).
+Oscuro: fondo #12100E, superficie #1A1816, superficie alta #242120, tinta #F2ECE2, tinta secundaria #B0A79A, acento #E9B24F, sobre-acento #1A1204, en afinación #86C99B, fuera de afinación #E5806E, línea #4A443E (usa #6A635B donde se necesite contraste 3:1).
+Claro: fondo #F6F1E7, superficie #FFFDF8, superficie alta #EFE8DA, tinta #1D1A16, tinta secundaria #5E564B, acento #8F5400, sobre-acento #FFFFFF, en afinación #2F7A4B, fuera de afinación #B3412F, línea #8C8478.
+Cuerdas oscuro: soprano #C48BA8, alto #5FB3A6, tenor #7FA3D6, bajo #A4B35E. Cuerdas claro: soprano #9A4F78, alto #2F7F73, tenor #3E63A3, bajo #6B7A22.
+Elimina el azul #5B9BFF y #23478F como color de marca. El teclado de piano puede conservar marfil y ébano.
+
+2) Type.kt: dos familias con pesos reales más una monoespaciada.
+- Serif (notas y títulos): Source Serif 4 o similar de licencia abierta. Sans (interfaz): Atkinson Hyperlegible o similar de alta legibilidad. Mono (solo Hz y cents): JetBrains Mono.
+- Usa fuentes variables con FontVariation.weight o archivos estáticos separados por peso (Regular, SemiBold, Bold). Hoy el proyecto repite un único .ttf estático para varios pesos, por lo que todos se ven iguales: corrígelo. Si no puedes añadir los archivos de fuente, dilo y propón una alternativa del sistema.
+- Escala: nota 64 sp (serif Bold), titleLarge 22, titleMedium 18, bodyLarge 16, bodyMedium 14, labelLarge 14, labelMedium 12, labelSmall 12. Ningún estilo por debajo de 12 sp.
+
+3) Theme.kt: aplica colores y tipografía, define los dos radios de esquina y una utilidad de espaciado de 8 dp. Mantén el tema claro/oscuro automático.
+
+4) Busca en todo el proyecto textos con tamaño fijo menor de 12 sp (por ejemplo en PianoKeyboard.kt, MelodyCanvas.kt y TunerScreen.kt) y súbelos a 12 sp o más.
+
+No cambies aún el layout de las pantallas. Termina listando los archivos tocados y cualquier color o fuente que no hayas podido aplicar.
+Prompt 2 — Pantalla Ensayo
+FASE 2: PANTALLA ENSAYO (hoy StudioScreen.kt, MelodyCanvas.kt y LecternModeView.kt). No cambies la lógica; reordena y reestiliza.
+
+OBJETIVO: que el director lea la nota desde lejos y que el gráfico ocupe el espacio libre.
+
+Estructura vertical:
+1) Barra superior mínima: nombre de la rutina, indicador de fase («Fase 3 de 9 · Encendido SOVT») e icono de Ajustes. Selector de perfil Corista/Director que se recuerda.
+2) Protagonista: nota actual a 64 sp en la serif (por ejemplo «Re4»), con la sílaba y la vocal (con IPA pequeña) como segundo nivel y el tempo y el estilo como tercero. La nota usa el acento ámbar solo mientras suena.
+3) Contorno melódico: usa weight(1f) y ocupa todo el espacio restante (hoy tiene altura fija de 144 dp). Dibuja líneas de pentagrama finas, la nota objetivo en ámbar y el cursor de pulso. Las sílabas bajo cada nota a 12 sp o más.
+4) Franja SATB: solo en perfil Director, con color por cuerda y la nota de cada voz.
+5) Transporte inferior (única zona elevada): «‹ Grave», «Empezar/Parar» (botón grande de 56 dp) y «Agudo ›».
+6) Botón «Más» que abre una hoja inferior con tres grupos: Sonido (acordes, piano, voz, timbre), Tempo (BPM) y Pasos (nota, repetir, fijar, invertir). Renombra «Bajar» como «Invertir». Elimina las dos filas de módulos que hoy ocupan un tercio de la pantalla. Unifica StudioDockTile y StudioQuickChip en un solo componente.
+7) Panel pedagógico plegable con una línea «Por qué» y una línea «Cómo» por ejercicio. En perfil Director añade «Gesto».
+
+Modo Atril (LecternModeView): nota gigante y pantalla siempre encendida; será la vista predeterminada de ensayo en tableta.
+
+Criterios de aceptación: nota ≥ 60 sp; el gráfico crece en pantallas altas; el transporte no queda tapado; ningún texto < 12 sp; áreas táctiles ≥ 48 dp; contraste correcto en claro y oscuro; testTags conservados.
+Prompt 3 — Pantalla Voz (afinador)
+FASE 3: PANTALLA VOZ (hoy TunerScreen.kt, con pestañas Afinador, Tesitura y Oído). No toques PitchDetectorEngine.kt.
+
+Afinador:
+1) La nota detectada ocupa el centro a 64 sp (serif Bold) con los cents al lado en mono. Sin señal: «—» grande y el texto «Silencio» a 14 sp.
+2) Sustituye el medidor semicircular por una traza de la altura cantada sobre una línea horizontal de la nota objetivo (ámbar) que se desplaza en el tiempo (últimos 4–6 s). Dibuja las bandas de tolerancia con tinta neutra suave.
+3) Colores: dentro de ±20 cents, verde «en afinación»; entre 20 y 40, tinta neutra; más allá de 40, coral. La tolerancia es editable (10–50 cents) en Ajustes.
+4) Indicador de confianza de la medición (baja, media, alta) para no mostrar valores dudosos; ocúltalo cuando la confianza sea alta.
+5) Dos indicadores separados: «precisión por nota» (cents de la nota actual) y «deriva» (promedio de las últimas 8 notas respecto al objetivo). Texto de ayuda: «Referencia: temperamento igual. Los coros ajustan las terceras».
+6) Controles: objetivo ‹ nota ›, «Micrófono» y «Oír nota». Referencia A4 configurable de 415 a 446 Hz.
+7) Retroalimentación visual simple por defecto. Opción «Mostrar después de la frase» para quien se distraiga con la pantalla mientras canta.
+8) Pestaña Tesitura: conserva su función. Si hoy guarda el rango del usuario, úsalo para calibrar las zonas de pasaje orientativas por voz (editables ±2 semitonos); si no lo guarda, añade campos editables de grave y agudo cómodos. Pestaña Oído: conserva su función con el nuevo estilo.
+
+Criterios de aceptación: la nota detectada es el elemento más grande; ningún texto < 12 sp; áreas ≥ 48 dp; contraste correcto en ambos temas; testTags conservados.
+Prompt 4 — Navegación, Biblioteca y Ajustes
+FASE 4: NAVEGACIÓN, BIBLIOTECA Y AJUSTES (RoutinesScreen.kt, SettingsScreen.kt, MainActivity.kt).
+
+1) Navegación inferior con 3 destinos: Ensayo, Biblioteca y Voz. Ajustes pasa a icono en la barra superior. Respeta los insets de borde a borde y el gesto de volver predictivo.
+2) Biblioteca (antes Rutinas): quita la imagen de sala de concierto y el degradado. Cabecera simple con título en serif. Segmentos Rutinas / Progreso. Cada rutina es una fila con número, nombre en serif, duración y una tira de puntos que representa las fases; una sola acción principal (Empezar). «Ver fases» se despliega dentro de la misma fila. Mantén Crear y Código como acciones secundarias de texto.
+3) La lista de fases usa nombres completos («Encendido SOVT», «Resonancia», etc.) y NUNCA la fuente mono.
+4) Ajustes: cuatro secciones (Sonido, Voz, Apariencia, Datos). Añade: tolerancia del afinador, referencia A4, perfil Corista/Director, duración de la fase SOVT y mostrar u ocultar el nivel de evidencia. Quita cualquier opción que se use una sola vez.
+5) Tabletas: diseño adaptativo. En ancho amplio, Biblioteca a la izquierda y detalle de la rutina a la derecha; Ensayo en el centro en modo Atril.
+
+Criterios de aceptación: ningún texto < 12 sp; áreas ≥ 48 dp; contraste correcto; sin mono salvo Hz y cents; testTags conservados.
+Prompt 5 — Contenido pedagógico
+FASE 5: CONTENIDO PEDAGÓGICO (model/VocalModels.kt y la definición de rutinas existente).
+
+Reorganiza las rutinas estándar para que sigan esta secuencia de fases: Cuerpo y alineación → Respiración → Encendido SOVT → Inicio del sonido → Resonancia → Extensión y puente → Agilidad → Unificación → Enfriamiento. Crea una rutina de 10 minutos con las nueve fases y una de 5 minutos con Cuerpo, Respiración, SOVT, Resonancia y Unificación. Conserva las rutinas actuales, reasignando cada ejercicio a la fase que le corresponda.
+
+Cada ejercicio debe tener: propósito (una línea), técnica (una línea), gesto del director, sílabas con vocal e IPA (español [i e a o u] por defecto, con opción de /ɛ ɔ/), patrón en grados de la escala, duración de nota, tempo, dirección (descender primero o no), paso en semitonos, rango relativo a la zona cómoda, dinámica y aviso de seguridad.
+
+Reglas:
+- Empezar siempre en la zona cómoda de cada cuerda; subir de un semitono en un semitono.
+- En perfil Corista, el tope de la fase de extensión es la zona de pasaje + 3 semitonos.
+- Dinámica por defecto mezzoforte o suave; nunca pedir volumen alto.
+- La modificación vocálica cerca del pasaje es opcional (solo Director) y está apagada por defecto.
+- SOVT breve (60–90 s por defecto, editable). No incluir inmersión profunda en agua como ejercicio predeterminado.
+- Los textos no deben prometer efectos médicos ni prevenir lesiones. Incluir el aviso: «Si sientes dolor, mareo o ronquera, detente».
+- Las zonas de pasaje son orientativas y editables; no las fijes en el código.
+
+Escribe los textos en español claro, sin jerga innecesaria. Termina con una tabla de las fases y los ejercicios resultantes.
+Prompt 6 — Revisión final
+FASE 6: REVISIÓN. No añadas funciones.
+1) Audita todo el proyecto: textos < 12 sp, áreas táctiles < 48 dp, contrastes bajo 4,5:1 (texto) o 3:1 (iconos y bordes), usos de fuente mono fuera de Hz y cents, colores azules antiguos, tarjetas con borde innecesarias e iconos sin descripción.
+2) Corrige lo que falle y lista lo que no puedas corregir.
+3) Verifica en el emulador: modo claro y oscuro, escala de fuente al 130 % y al 200 %, orientación vertical y horizontal, y que los testTag existentes siguen presentes.
+4) Entrega una tabla antes/después de los hallazgos.
+10. Validación con coros reales
+Como no se hicieron encuestas, este cuestionario sirve para validar el diseño antes de seguir. Reparte 10 preguntas a directores y a coristas, idealmente 8 a 12 personas de coros distintos.
+1.  ¿Eres director, corista o ambos? ¿De qué tamaño es tu coro?
+2.  ¿Cómo se calienta hoy tu coro y cuánto dura? ¿Quién lo dirige?
+3.  ¿En qué dispositivo lo usarías (teléfono, tableta, atril)? ¿A qué distancia lees la pantalla?
+4.  ¿Qué información necesitas ver mientras suena un ejercicio? Ordénala: nota, sílaba, tempo, tonalidad, fase, gesto.
+5.  ¿Qué te distrae o te sobra en pantalla?
+6.  ¿Prefieres tema claro u oscuro durante el ensayo?
+7.  ¿Te sirve ver tu altura en tiempo real o prefieres verla al terminar la frase?
+8.  ¿Usas vocales [i e a o u] o /ɛ ɔ/ en tus calentamientos?
+9.  ¿Qué te gustaría que la app explicara de cada ejercicio?
+10.  ¿Qué dejarías de usar de las apps que usas hoy?
+Prueba de usabilidad (5 personas). Tarea 1: iniciar la rutina de 5 minutos. Tarea 2: subir la tonalidad un semitono. Tarea 3: decir qué nota suena en 5 segundos viendo la pantalla de Ensayo. Tarea 4: abrir el afinador y decir si estás alto o bajo. Mide tiempo, errores y satisfacción con la escala SUS. Si más de una persona falla la tarea 3 o la 4, la jerarquía de la pantalla no está resuelta.
+11. Referencias consultadas
+Desarrollo Android
+• Compose November '26 release: https://developer.android.com/blog/posts/jetpack-compose-november-2026-release
+• What's new in Jetpack Compose (I/O 2025): https://android-developers.googleblog.com/2025/05/whats-new-in-jetpack-compose.html
+• Material Design 3 in Compose: https://developer.android.com/jetpack/compose/themes/material3
+• Accesibilidad en Android: https://developer.android.com/design/ui/mobile/guides/foundations/accessibility
+• Tamaño de áreas táctiles: https://support.google.com/accessibility/android/answer/7101858
+• Build Android apps in AI Studio: https://ai.google.dev/gemini-api/docs/aistudio-android
+• Native Android apps in AI Studio: https://developer.android.com/blog/posts/build-native-android-apps-in-google-ai-studio
+Ciencia de la voz y pedagogía coral
+• Titze (2006), voice training with a semi-occluded vocal tract, JSLHR 49(2): https://iro.uiowa.edu/esploro/outputs/journalArticle/Voice-training-and-therapy-with-a/9984719747602771
+• Heller-Stark et al. (2024), two SOVT protocols, RCT: https://pmc.ncbi.nlm.nih.gov/articles/PMC11567055/
+• Kapsner-Smith et al. (2015), two SOVT protocols, RCT: https://pmc.ncbi.nlm.nih.gov/articles/PMC4610291
+• Intraoral pressures of thirteen SOVT gestures: https://pmc.ncbi.nlm.nih.gov/articles/PMC4970513
+• Smith y Sataloff (2003), Choral Pedagogy and Vocal Health: https://www.nats.org/_Library/Kennedy_JOS_Files_2013/JOS-059-3-2003-233.pdf
+• Winnie (2020), Redefining the Choral Warm-Up: https://acda-publications.s3.us-east-2.amazonaws.com/CJ/April2020/WinnieApr20.pdf
+• McAllen, Forbes y Hughes (2025), Choral Journal: https://acda-publications.s3.us-east-2.amazonaws.com/CJ/October2025/McAllen_Forbes_HughesOct25.pdf
+• Choral Journal, mayo de 2025, vocales: https://acda-publications.s3.us-east-2.amazonaws.com/CJ/May2025/files/basic-html/page15.html
+• Revisión sistemática de calentamiento y enfriamiento vocal: https://www.scielo.br/j/rcefac/a/47rW5K8NFbCgJSsYD4hNY4K/?lang=en
+• Aydoğuş y Tadıhan Özkan (2024), calentamiento vocal: https://dergipark.org.tr/en/download/article-file/3800833
+• Bozeman (2010), Journal of Singing: https://faculty.lawrence.edu/bozemank/wp-content/uploads/sites/10/2014/03/Bozeman_JOS-2010_JanFeb-.pdf
+• Nix, Vowel Modification Revisited: https://ncvs.org/archive/pas/2004/abstracts/nix1.htm
+• Vos et al., percepción de la afinación de formantes: https://eprints.whiterose.ac.uk/117130/1/formant_tuning_perception_JoV_8.pdf
+• Zonas de pasaje por voz (fuentes pedagógicas): https://singwise.com/articles/singing-in-the-upper-range y https://abbaye-saint-hilaire-vaucluse.com/images_manifestations/Tessitures.pdf
+• Pasaje en coristas (CoDAS): https://www.scielo.br/j/codas/a/6fMj4K4NrZ5Kt8M5Xx8DxQy/?lang=en
+• Onset vocal (2025): https://www.mdpi.com/2306-5354/12/2/155
+• Entonación en un quinteto a cappella: https://eprints.whiterose.ac.uk/157113/1/damario%20daffern%20howard%20pennill.pdf
+• Howard y Overy, deriva de altura: https://abcd.org.uk/wp-content/uploads/2024/06/Influences-on-pitching-Howard-and-Overy.pdf
+• Medida de entonación coral (ISMIR 2019): https://archives.ismir.net/ismir2019/paper/000032.pdf
+• Retroalimentación visual (Wilson): https://ses.library.usyd.edu.au/handle/2123/1526
+• Retroalimentación y aprendizaje de entonación: https://pmc.ncbi.nlm.nih.gov/articles/PMC8297736
+• Guía de calentamientos para directores (Alfred, 2026): https://www.alfred.com/blogs/alfred-music-blog/choral-warm-ups-that-actually-work-a-directors-guide-to-the-first-ten-minutes-of-rehearsal

@@ -54,12 +54,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.model.AmbienceType
+import com.example.model.ChoralCatalog
 import com.example.model.NoteHelper
 import com.example.model.NoteNotation
 import com.example.model.ThemeMode
 import com.example.model.TimbreType
 import com.example.model.TuningSystem
 import com.example.model.UserRole
+import com.example.model.VowelIpaPreference
 import com.example.ui.VocalCorUiState
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
@@ -83,6 +85,12 @@ fun SettingsScreen(
     onClearSoundFont: () -> Unit,
     onSelectA4Hz: (Int) -> Unit,
     onSetGuideMix: (Float) -> Unit,
+    onSelectTunerTolerance: (Int) -> Unit = {},
+    onSelectSovtDuration: (Int) -> Unit = {},
+    onToggleShowEvidence: (Boolean) -> Unit = {},
+    onSelectVowelIpa: (VowelIpaPreference) -> Unit = {},
+    onToggleVowelMod: (Boolean) -> Unit = {},
+    onAdjustPassaggio: (Int, Boolean, Int) -> Unit = { _, _, _ -> },
     onToggleBridge: (Boolean) -> Unit,
     onToggleCadence: (Boolean) -> Unit,
     onToggleManualJumpAlert: (Boolean) -> Unit,
@@ -106,72 +114,19 @@ fun SettingsScreen(
                 .widthIn(max = 640.dp)
                 .testTag("settings_scroll_list"),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Profile, Theme & Notation Card
             item {
-                SettingsCard(title = "Perfil, apariencia y notación") {
-                    SettingPickerRow(
-                        label = "Cuerda o rol activo",
-                        value = uiState.role.label,
-                        tag = "settings_role_picker_row",
-                        onClick = { activePicker = SettingsPickerType.ROLE }
-                    )
-
-                    HorizontalDivider(color = ext.outlineSubtle)
-
-                    Text(
-                        text = "Notación musical",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        NoteNotation.entries.forEachIndexed { idx, n ->
-                            SegmentedButton(
-                                selected = uiState.noteNotation == n,
-                                onClick = { onSelectNotation(n) },
-                                shape = SegmentedButtonDefaults.itemShape(idx, NoteNotation.entries.size),
-                                modifier = Modifier.testTag("settings_notation_${n.key}")
-                            ) {
-                                Text(n.label, maxLines = 1)
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Tema visual",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        ThemeMode.entries.forEachIndexed { idx, mode ->
-                            SegmentedButton(
-                                selected = uiState.themeMode == mode,
-                                onClick = { onSelectTheme(mode) },
-                                shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size),
-                                modifier = Modifier.testTag("settings_theme_${mode.key}")
-                            ) {
-                                Text(mode.label, maxLines = 1)
-                            }
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = onOpenOnboarding,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_open_onboarding"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Abrir asistente de bienvenida")
-                    }
-                }
+                Text(
+                    text = "Ajustes",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
 
-            // 2. Audio, Acoustics & SoundFont Card
+            // Grupo 1: Sonido
             item {
-                SettingsCard(title = "Sonido y acústica") {
+                SettingsGroupCard(title = "Sonido") {
                     SettingPickerRow(
                         label = "Timbre guía",
                         value = uiState.timbre.label,
@@ -179,7 +134,7 @@ fun SettingsScreen(
                         onClick = { activePicker = SettingsPickerType.TIMBRE }
                     )
 
-                    HorizontalDivider(color = ext.outlineSubtle)
+                    HorizontalDivider(color = ext.lineSubtle)
 
                     SettingPickerRow(
                         label = "Acústica de sala",
@@ -188,12 +143,12 @@ fun SettingsScreen(
                         onClick = { activePicker = SettingsPickerType.AMBIENCE }
                     )
 
-                    HorizontalDivider(color = ext.outlineSubtle)
+                    HorizontalDivider(color = ext.lineSubtle)
 
                     Text(
                         text = "Sistema de afinación",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = ext.inkSecondary
                     )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         TuningSystem.entries.forEachIndexed { idx, ts ->
@@ -212,28 +167,59 @@ fun SettingsScreen(
                         }
                     }
 
-                    Text(
-                        text = "Diapasón La4",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val a4Options = listOf(440, 442, 432)
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        a4Options.forEachIndexed { idx, hz ->
-                            SegmentedButton(
-                                selected = uiState.a4Hz == hz,
-                                onClick = { onSelectA4Hz(hz) },
-                                shape = SegmentedButtonDefaults.itemShape(idx, a4Options.size),
-                                modifier = Modifier.testTag("settings_a4_$hz")
-                            ) {
-                                Text("$hz Hz", maxLines = 1)
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    // Diapasón La4 continuo 415–446 Hz
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Diapasón La4",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "De barroco (415 Hz) a orquestal brillante (446 Hz)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.inkSecondary
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${uiState.a4Hz} Hz",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = ext.accentAmber
+                            )
+                            if (uiState.a4Hz != 440) {
+                                TextButton(
+                                    onClick = { onSelectA4Hz(440) },
+                                    modifier = Modifier.testTag("settings_a4_440")
+                                ) {
+                                    Text("440")
+                                }
                             }
                         }
                     }
+                    Slider(
+                        value = uiState.a4Hz.toFloat(),
+                        onValueChange = { onSelectA4Hz(it.roundToInt()) },
+                        valueRange = 415f..446f,
+                        steps = 30,
+                        modifier = Modifier.testTag("settings_a4_slider")
+                    )
 
-                    HorizontalDivider(color = ext.outlineSubtle)
+                    HorizontalDivider(color = ext.lineSubtle)
 
-                    // SoundFont .sf2 Loader
+                    // Banco .sf2
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -249,19 +235,15 @@ fun SettingsScreen(
                                 Text(
                                     text = uiState.customSoundFontName ?: "Motor acústico nativo VST",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (uiState.customSoundFontName != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = if (uiState.customSoundFontName != null) ext.accentAmber else ext.inkSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 uiState.customSoundFontSummary?.let { summary ->
                                     Text(
                                         text = summary,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ext.inkSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -274,11 +256,7 @@ fun SettingsScreen(
                                         .size(48.dp)
                                         .testTag("settings_sf2_clear_button")
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = "Quitar SoundFont",
-                                        tint = ext.stop
-                                    )
+                                    Icon(Icons.Filled.Close, contentDescription = "Quitar SoundFont", tint = ext.outOfTune)
                                 }
                             }
                         }
@@ -288,7 +266,7 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_sf2_load_button"),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Icon(Icons.Filled.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -296,7 +274,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = ext.outlineSubtle)
+                    HorizontalDivider(color = ext.lineSubtle)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -306,12 +284,12 @@ fun SettingsScreen(
                         Text(
                             text = "Mezcla Guía / Piano",
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = ext.inkSecondary
                         )
                         Text(
                             text = "Guía ${(uiState.guideMix * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.accentAmber
                         )
                     }
                     Slider(
@@ -323,9 +301,100 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Behavior Switches
+            // Grupo 2: Voz
             item {
-                SettingsCard(title = "Comportamiento del ensayo") {
+                SettingsGroupCard(title = "Voz") {
+                    SettingPickerRow(
+                        label = "Cuerda o rol activo",
+                        value = uiState.role.label,
+                        tag = "settings_role_picker_row",
+                        onClick = { activePicker = SettingsPickerType.ROLE }
+                    )
+
+                    OutlinedButton(
+                        onClick = onOpenOnboarding,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_open_onboarding"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Descubrir mi voz · Asistente inicial")
+                    }
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    // Tolerancia del afinador 10–50 cents
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tolerancia del afinador",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Margen considerado afinado en verde",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.inkSecondary
+                            )
+                        }
+                        Text(
+                            text = "±${uiState.tunerToleranceCents} cents",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = ext.accentAmber
+                        )
+                    }
+                    Slider(
+                        value = uiState.tunerToleranceCents.toFloat(),
+                        onValueChange = { onSelectTunerTolerance((it / 5f).roundToInt() * 5) },
+                        valueRange = 10f..50f,
+                        steps = 7,
+                        modifier = Modifier.testTag("settings_tolerance_slider")
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    // Duración SOVT 60–90 s
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Duración de fases guiadas / SOVT",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Temporizador de encendido suave (60–90 s)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.inkSecondary
+                            )
+                        }
+                        Text(
+                            text = "${uiState.sovtDurationSec} s",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ext.accentAmber
+                        )
+                    }
+                    Slider(
+                        value = uiState.sovtDurationSec.toFloat(),
+                        onValueChange = { onSelectSovtDuration((it / 5f).roundToInt() * 5) },
+                        valueRange = 60f..90f,
+                        steps = 5,
+                        modifier = Modifier.testTag("settings_sovt_duration_slider")
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
                     SettingsSwitchRow(
                         title = "Activar extensión Puente (+ Puente)",
                         subtitle = "Permite subir al agudo completo y bajar al grave profundo",
@@ -333,70 +402,44 @@ fun SettingsScreen(
                         tag = "settings_switch_bridge",
                         onCheckedChange = onToggleBridge
                     )
-                    HorizontalDivider(color = ext.outlineSubtle)
-                    SettingsSwitchRow(
-                        title = "Enlace armónico al modular",
-                        subtitle = "Cadencia suave I–V–I antes de cada nueva tonalidad",
-                        checked = uiState.cadenceEnabled,
-                        tag = "settings_switch_cadence",
-                        onCheckedChange = onToggleCadence
-                    )
-                    HorizontalDivider(color = ext.outlineSubtle)
-                    SettingsSwitchRow(
-                        title = "Aviso armónico en saltos manuales",
-                        subtitle = "Prepara la nueva tonalidad al pulsar Grave o Agudo",
-                        checked = uiState.manualJumpAlert,
-                        tag = "settings_switch_manual_jump",
-                        onCheckedChange = onToggleManualJumpAlert
-                    )
-                    HorizontalDivider(color = ext.outlineSubtle)
-                    SettingsSwitchRow(
-                        title = "Vibración háptica",
-                        subtitle = "Respuesta táctil suave al pulsar controles y teclas",
-                        checked = uiState.hapticEnabled,
-                        tag = "settings_switch_haptic",
-                        onCheckedChange = onToggleHaptic
-                    )
-                    HorizontalDivider(color = ext.outlineSubtle)
-                    SettingsSwitchRow(
-                        title = "Reproducir en segundo plano",
-                        subtitle = "Sigue tocando la guía con pantalla bloqueada y control en notificación",
-                        checked = uiState.backgroundPlaybackEnabled,
-                        tag = "settings_switch_background_playback",
-                        onCheckedChange = onToggleBackgroundPlayback
-                    )
-                }
-            }
 
-            // 4. SATB Voice Range Editor
-            item {
-                SettingsCard(title = "Límites SATB personalizados") {
+                    HorizontalDivider(color = ext.lineSubtle)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Ajusta la extensión completa de cada cuerda",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Límites SATB y zonas de pasaje",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(
                             onClick = onRestoreDefaults,
-                            modifier = Modifier.testTag("settings_restore_ranges_button")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_restore_ranges_button")
                         ) {
                             Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Restaurar")
                         }
                     }
+                    Text(
+                        text = "Las zonas de pasaje son orientativas y editables según tu fisiología y repertorio.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.inkSecondary
+                    )
 
                     uiState.voices.forEachIndexed { idx, v ->
                         val vColor = v.color(ext)
+                        val zone = uiState.passaggioZones.getOrNull(idx)
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            shape = RoundedCornerShape(8.dp),
+                            color = ext.surfaceHigh.copy(alpha = 0.48f),
+                            border = BorderStroke(1.dp, ext.lineSubtle)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -447,19 +490,176 @@ fun SettingsScreen(
                                         tagPrefix = "satb_hi_$idx"
                                     )
                                 }
+
+                                if (zone != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        BoundStepper(
+                                            label = "1º pasaje",
+                                            midi = zone.firstPassaggioMidi,
+                                            notation = uiState.noteNotation,
+                                            onStep = { delta -> onAdjustPassaggio(idx, false, delta) },
+                                            tagPrefix = "passaggio_1_$idx"
+                                        )
+                                        BoundStepper(
+                                            label = "2º pasaje",
+                                            midi = zone.secondPassaggioMidi,
+                                            notation = uiState.noteNotation,
+                                            onStep = { delta -> onAdjustPassaggio(idx, true, delta) },
+                                            tagPrefix = "passaggio_2_$idx"
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 5. Privacy Card
+            // Grupo 3: Apariencia y pedagogía
             item {
-                SettingsCard(title = "Privacidad y procesamiento") {
+                SettingsGroupCard(title = "Apariencia") {
                     Text(
-                        text = "El micrófono se analiza 100% en local. «Escúchate» usa solo memoria RAM temporal y nunca guarda archivos ni envía datos.",
+                        text = "Tema visual",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.inkSecondary
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        ThemeMode.entries.forEachIndexed { idx, mode ->
+                            SegmentedButton(
+                                selected = uiState.themeMode == mode,
+                                onClick = { onSelectTheme(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size),
+                                modifier = Modifier.testTag("settings_theme_${mode.key}")
+                            ) {
+                                Text(mode.label, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Notación musical",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.inkSecondary
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        NoteNotation.entries.forEachIndexed { idx, n ->
+                            SegmentedButton(
+                                selected = uiState.noteNotation == n,
+                                onClick = { onSelectNotation(n) },
+                                shape = SegmentedButtonDefaults.itemShape(idx, NoteNotation.entries.size),
+                                modifier = Modifier.testTag("settings_notation_${n.key}")
+                            ) {
+                                Text(n.label, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Pronunciación vocálica IPA",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.inkSecondary
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        VowelIpaPreference.entries.forEachIndexed { idx, pref ->
+                            SegmentedButton(
+                                selected = uiState.vowelIpaPreference == pref,
+                                onClick = { onSelectVowelIpa(pref) },
+                                shape = SegmentedButtonDefaults.itemShape(idx, VowelIpaPreference.entries.size),
+                                modifier = Modifier.testTag("settings_vowel_ipa_${pref.key}")
+                            ) {
+                                Text(pref.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
+                    if (uiState.isDirectorView) {
+                        HorizontalDivider(color = ext.lineSubtle)
+                        SettingsSwitchRow(
+                            title = "Modificación vocálica automática",
+                            subtitle = "Sugiere cobertura en agudos sobre la zona de pasaje (Director)",
+                            checked = uiState.vowelModificationEnabled,
+                            tag = "settings_switch_vowel_mod",
+                            onCheckedChange = onToggleVowelMod
+                        )
+                    }
+
+                    HorizontalDivider(color = ext.lineSubtle)
+                    SettingsSwitchRow(
+                        title = "Mostrar nivel de evidencia [A/B/C/D]",
+                        subtitle = "Etiqueta el respaldo bibliográfico en la ficha pedagógica",
+                        checked = uiState.showEvidenceLevel,
+                        tag = "settings_switch_evidence",
+                        onCheckedChange = onToggleShowEvidence
+                    )
+                    HorizontalDivider(color = ext.lineSubtle)
+                    SettingsSwitchRow(
+                        title = "Enlace armónico al modular",
+                        subtitle = "Cadencia suave I–V–I antes de cada nueva tonalidad",
+                        checked = uiState.cadenceEnabled,
+                        tag = "settings_switch_cadence",
+                        onCheckedChange = onToggleCadence
+                    )
+                    HorizontalDivider(color = ext.lineSubtle)
+                    SettingsSwitchRow(
+                        title = "Aviso armónico en saltos manuales",
+                        subtitle = "Prepara la nueva tonalidad al pulsar Grave o Agudo",
+                        checked = uiState.manualJumpAlert,
+                        tag = "settings_switch_manual_jump",
+                        onCheckedChange = onToggleManualJumpAlert
+                    )
+                    HorizontalDivider(color = ext.lineSubtle)
+                    SettingsSwitchRow(
+                        title = "Vibración háptica",
+                        subtitle = "Respuesta táctil suave al pulsar controles y teclas",
+                        checked = uiState.hapticEnabled,
+                        tag = "settings_switch_haptic",
+                        onCheckedChange = onToggleHaptic
+                    )
+                    HorizontalDivider(color = ext.lineSubtle)
+                    SettingsSwitchRow(
+                        title = "Reproducir en segundo plano",
+                        subtitle = "Sigue tocando la guía con pantalla bloqueada y control multimedia",
+                        checked = uiState.backgroundPlaybackEnabled,
+                        tag = "settings_switch_background_playback",
+                        onCheckedChange = onToggleBackgroundPlayback
+                    )
+                }
+            }
+
+            // Grupo 4: Datos y seguridad
+            item {
+                SettingsGroupCard(title = "Datos") {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ext.accentAmber.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, ext.accentAmber.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Cuidado y seguridad vocal",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ext.accentAmber
+                            )
+                            Text(
+                                text = ChoralCatalog.SAFETY_NOTICE,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "El micrófono se analiza 100% en local. «Escúchate» utiliza únicamente memoria temporal y nunca envía grabaciones ni telemetría.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = ext.inkSecondary
                     )
                     OutlinedButton(
                         onClick = onOpenPrivacy,
@@ -467,7 +667,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("settings_privacy_button"),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Filled.PrivacyTip, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -478,7 +678,6 @@ fun SettingsScreen(
         }
     }
 
-    // Picker Dialogs
     when (activePicker) {
         SettingsPickerType.ROLE -> {
             SettingsOptionPickerDialog(
@@ -527,10 +726,11 @@ private fun SettingPickerRow(
     tag: String,
     onClick: () -> Unit
 ) {
+    val ext = LocalVocalCorColors.current
     Surface(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
@@ -557,12 +757,12 @@ private fun SettingPickerRow(
                     text = value,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = ext.accentAmber
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Seleccionar $label",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = ext.inkSecondary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -581,9 +781,9 @@ private fun <T> SettingsOptionPickerDialog(
     val ext = LocalVocalCorColors.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, ext.lineSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -600,19 +800,12 @@ private fun <T> SettingsOptionPickerDialog(
                     val isSel = item == selected
                     Surface(
                         onClick = { onSelect(item) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSel) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else ext.outlineSubtle
-                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSel) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, if (isSel) ext.accentAmber else ext.lineSubtle),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 50.dp)
+                            .heightIn(min = 48.dp)
                             .testTag(tag)
                     ) {
                         Row(
@@ -629,7 +822,7 @@ private fun <T> SettingsOptionPickerDialog(
                                 Icon(
                                     Icons.Filled.Check,
                                     contentDescription = "Seleccionado",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = ext.accentAmber,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -640,7 +833,7 @@ private fun <T> SettingsOptionPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Cerrar")
                     }
                 }
@@ -650,28 +843,29 @@ private fun <T> SettingsOptionPickerDialog(
 }
 
 @Composable
-private fun SettingsCard(
+private fun SettingsGroupCard(
     title: String,
     content: @Composable () -> Unit
 ) {
     val ext = LocalVocalCorColors.current
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.outlineSubtle),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, ext.lineSubtle),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            content()
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                content()
+            }
         }
     }
 }
@@ -684,6 +878,7 @@ private fun SettingsSwitchRow(
     tag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val ext = LocalVocalCorColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -702,7 +897,7 @@ private fun SettingsSwitchRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = ext.inkSecondary
             )
         }
         Switch(
@@ -721,14 +916,15 @@ private fun BoundStepper(
     onStep: (Int) -> Unit,
     tagPrefix: String
 ) {
+    val ext = LocalVocalCorColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = "$label:",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.labelMedium,
+            color = ext.inkSecondary
         )
         IconButton(
             onClick = { onStep(-1) },
@@ -740,10 +936,7 @@ private fun BoundStepper(
         }
         Text(
             text = NoteHelper.noteName(midi, notation),
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold
-            ),
+            style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface
         )
         IconButton(

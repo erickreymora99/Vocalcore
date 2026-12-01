@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import com.example.model.NoteHelper
 import com.example.model.NoteNotation
 import com.example.model.VoicePart
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
 import kotlinx.coroutines.launch
 
@@ -292,8 +291,7 @@ fun PianoKeyboard(
                                         if (midi % 12 == 0 || isMenRoot || isWomenRoot) {
                                             Text(
                                                 text = NoteHelper.noteName(midi, notation),
-                                                fontSize = 9.sp,
-                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = txtColor
                                             )
@@ -418,7 +416,7 @@ private fun RootLegendBadge(tag: String, label: String, color: Color) {
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -429,14 +427,14 @@ private fun RootLegendBadge(tag: String, label: String, color: Color) {
 private fun MiniKeyDot(letter: String, color: Color) {
     Box(
         modifier = Modifier
-            .size(16.dp)
+            .size(18.dp)
             .clip(CircleShape)
             .background(color),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = letter,
-            fontSize = 9.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White
         )

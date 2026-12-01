@@ -53,7 +53,6 @@ import com.example.model.ChoralCatalog
 import com.example.model.RoutineStep
 import com.example.model.SweepDirection
 import com.example.model.VocalRoutine
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
 
 @Composable
@@ -432,7 +431,7 @@ fun ShareRoutineDialog(
                 ) {
                     Text(
                         text = shareCode,
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
@@ -496,21 +495,20 @@ private fun StepNumericControl(
         )
         IconButton(
             onClick = onMinus,
-            modifier = Modifier.testTag("${tagPrefix}_minus")
+            modifier = Modifier.size(48.dp).testTag("${tagPrefix}_minus")
         ) {
             Icon(Icons.Filled.Remove, contentDescription = "Reducir $label", modifier = Modifier.size(18.dp))
         }
         Text(
             text = valueText,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontFamily = JetBrainsMonoFontFamily,
+            style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.Bold
             ),
             color = MaterialTheme.colorScheme.onSurface
         )
         IconButton(
             onClick = onPlus,
-            modifier = Modifier.testTag("${tagPrefix}_plus")
+            modifier = Modifier.size(48.dp).testTag("${tagPrefix}_plus")
         ) {
             Icon(Icons.Filled.Add, contentDescription = "Aumentar $label", modifier = Modifier.size(18.dp))
         }

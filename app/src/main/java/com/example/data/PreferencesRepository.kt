@@ -7,10 +7,12 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AmbienceType
 import com.example.model.ChoralCatalog
+import com.example.model.DirectorFocus
 import com.example.model.GuideVoiceMode
 import com.example.model.NoteHelper
 import com.example.model.NoteNotation
@@ -44,6 +46,12 @@ data class StoredSettings(
     val accompanimentEnabled: Boolean = true,
     val guideMix: Float = 0.60f,
     val satbChordMode: Boolean = false,
+    val directorFocus: DirectorFocus = DirectorFocus.ALL,
+    val welcomeChimeEnabled: Boolean = true,
+    val lastWelcomeChimeMs: Long = 0L,
+    val wideStereoChoir: Boolean = true,
+    val portamentoEnabled: Boolean = true,
+    val breathPulseEnabled: Boolean = true,
     val backgroundPlaybackEnabled: Boolean = false,
     val showPiano: Boolean = false,
     val showSatb: Boolean = false,
@@ -78,6 +86,12 @@ class PreferencesRepository(private val context: Context) {
         val ACCOMPANIMENT = booleanPreferencesKey("accompaniment")
         val GUIDE_MIX = floatPreferencesKey("guide_mix")
         val SATB_CHORD_MODE = booleanPreferencesKey("satb_chord_mode")
+        val DIRECTOR_FOCUS = stringPreferencesKey("director_focus")
+        val WELCOME_CHIME_ENABLED = booleanPreferencesKey("welcome_chime_enabled")
+        val LAST_WELCOME_CHIME_MS = longPreferencesKey("last_welcome_chime_ms")
+        val WIDE_STEREO_CHOIR = booleanPreferencesKey("wide_stereo_choir")
+        val PORTAMENTO_ENABLED = booleanPreferencesKey("portamento_enabled")
+        val BREATH_PULSE_ENABLED = booleanPreferencesKey("breath_pulse_enabled")
         val BG_PLAYBACK = booleanPreferencesKey("bg_playback")
         val SHOW_PIANO = booleanPreferencesKey("show_piano")
         val SHOW_SATB = booleanPreferencesKey("show_satb")
@@ -108,6 +122,10 @@ class PreferencesRepository(private val context: Context) {
             ?.takeIf { it.size == 4 && it.any { enabled -> enabled } }
             ?: listOf(true, true, true, true)
 
+        val satbChord = prefs[Keys.SATB_CHORD_MODE] ?: false
+        val focus = prefs[Keys.DIRECTOR_FOCUS]?.let { DirectorFocus.fromKey(it) }
+            ?: if (satbChord) DirectorFocus.CHORD else DirectorFocus.ALL
+
         StoredSettings(
             role = UserRole.fromKey(prefs[Keys.ROLE]),
             themeMode = ThemeMode.fromKey(prefs[Keys.THEME]),
@@ -127,7 +145,13 @@ class PreferencesRepository(private val context: Context) {
             hapticEnabled = prefs[Keys.HAPTIC] ?: true,
             accompanimentEnabled = prefs[Keys.ACCOMPANIMENT] ?: true,
             guideMix = prefs[Keys.GUIDE_MIX]?.coerceIn(0.15f, 0.95f) ?: 0.60f,
-            satbChordMode = prefs[Keys.SATB_CHORD_MODE] ?: false,
+            satbChordMode = satbChord,
+            directorFocus = focus,
+            welcomeChimeEnabled = prefs[Keys.WELCOME_CHIME_ENABLED] ?: true,
+            lastWelcomeChimeMs = prefs[Keys.LAST_WELCOME_CHIME_MS] ?: 0L,
+            wideStereoChoir = prefs[Keys.WIDE_STEREO_CHOIR] ?: true,
+            portamentoEnabled = prefs[Keys.PORTAMENTO_ENABLED] ?: true,
+            breathPulseEnabled = prefs[Keys.BREATH_PULSE_ENABLED] ?: true,
             backgroundPlaybackEnabled = prefs[Keys.BG_PLAYBACK] ?: false,
             showPiano = prefs[Keys.SHOW_PIANO] ?: false,
             showSatb = prefs[Keys.SHOW_SATB] ?: false,
@@ -162,6 +186,12 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ACCOMPANIMENT] = settings.accompanimentEnabled
             prefs[Keys.GUIDE_MIX] = settings.guideMix
             prefs[Keys.SATB_CHORD_MODE] = settings.satbChordMode
+            prefs[Keys.DIRECTOR_FOCUS] = settings.directorFocus.key
+            prefs[Keys.WELCOME_CHIME_ENABLED] = settings.welcomeChimeEnabled
+            prefs[Keys.LAST_WELCOME_CHIME_MS] = settings.lastWelcomeChimeMs
+            prefs[Keys.WIDE_STEREO_CHOIR] = settings.wideStereoChoir
+            prefs[Keys.PORTAMENTO_ENABLED] = settings.portamentoEnabled
+            prefs[Keys.BREATH_PULSE_ENABLED] = settings.breathPulseEnabled
             prefs[Keys.BG_PLAYBACK] = settings.backgroundPlaybackEnabled
             prefs[Keys.SHOW_PIANO] = settings.showPiano
             prefs[Keys.SHOW_SATB] = settings.showSatb
@@ -176,6 +206,12 @@ class PreferencesRepository(private val context: Context) {
                 prefs.remove(Keys.CUSTOM_SF2_NAME)
             }
             prefs[Keys.ONBOARDING_DONE] = settings.onboardingCompleted
+        }
+    }
+
+    suspend fun recordWelcomeChimePlayed(timestampMs: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LAST_WELCOME_CHIME_MS] = timestampMs
         }
     }
 }

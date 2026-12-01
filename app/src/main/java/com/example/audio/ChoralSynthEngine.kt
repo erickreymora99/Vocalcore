@@ -118,6 +118,7 @@ class ChoralSynthEngine {
     private sealed interface SynthEvent {
         data class AddVoice(val voice: ActiveVoice) : SynthEvent
         data class NoteOff(val keyId: String) : SynthEvent
+        data object CancelPendingSequence : SynthEvent
         data object StopSequence : SynthEvent
         data object ReleaseAll : SynthEvent
     }
@@ -127,6 +128,10 @@ class ChoralSynthEngine {
         val isSequence: Boolean,
         val midi: Int,
         val freqHz: Double,
+        val glideFromFreqHz: Double,
+        val glideDurationSamples: Long,
+        val customReleaseSamples: Double,
+        val isBreathPulse: Boolean,
         val timbre: TimbreType,
         val isPad: Boolean,
         val pianoZone: Int,
@@ -238,6 +243,9 @@ class ChoralSynthEngine {
     @Volatile
     private var ambience: AmbienceType = AmbienceType.ROOM
 
+    @Volatile
+    private var wideStereoChoir: Boolean = true
+
     private var audioThread: Thread? = null
     private var audioTrack: AudioTrack? = null
 
@@ -327,6 +335,10 @@ class ChoralSynthEngine {
         ambience = newAmbience
     }
 
+    fun setWideStereoChoir(enabled: Boolean) {
+        wideStereoChoir = enabled
+    }
+
     @Synchronized
     fun ensureStarted() {
         if (running.get()) return
@@ -393,13 +405,21 @@ class ChoralSynthEngine {
         isPad: Boolean = false,
         syllable: String = "AA",
         stereoPan: Float = 0f,
-        freqHzOverride: Double? = null
+        freqHzOverride: Double? = null,
+        glideFromFreqHz: Double? = null,
+        glideDurationSec: Float = 0f,
+        releaseSec: Float = -1f
     ) {
         ensureStarted()
         val now = totalSamples.get()
         val start = now + (delaySec * sampleRate).toLong().coerceAtLeast(0L)
         val dur = (durationSec * sampleRate).toLong().coerceAtLeast(sampleRate / 25L)
         val freq = freqHzOverride ?: (a4Hz * 2.0.pow((midi - 69) / 12.0))
+        val glideFrom = glideFromFreqHz ?: freq
+        val glideSamples = if (glideFromFreqHz != null && glideDurationSec > 0f) {
+            (glideDurationSec * sampleRate).toLong().coerceAtLeast(0L)
+        } else 0L
+        val customRelSamples = if (releaseSec > 0f) releaseSec.toDouble() * sampleRate.toDouble() else -1.0
         val initPhase = ((midi * 293) % TABLE_SIZE).toDouble()
         val pan = stereoPan.coerceIn(-0.85f, 0.85f)
         val panL = sqrt(((1f - pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
@@ -427,7 +447,10 @@ class ChoralSynthEngine {
                         durationSamples = dur,
                         peakGain = volume.coerceIn(0.01f, 0.34f),
                         zone = zone,
-                        initPhase = initPhase
+                        initPhase = initPhase,
+                        glideFromFreq = glideFrom,
+                        glideSamples = glideSamples,
+                        customReleaseSamples = customRelSamples
                     )
                 )
             )
@@ -454,7 +477,10 @@ class ChoralSynthEngine {
                         durationSamples = dur,
                         peakGain = (volume * 0.62f).coerceIn(0.01f, 0.24f),
                         zone = pianoZone,
-                        initPhase = initPhase
+                        initPhase = initPhase,
+                        glideFromFreq = freq,
+                        glideSamples = 0L,
+                        customReleaseSamples = customRelSamples
                     )
                 )
             )
@@ -475,7 +501,10 @@ class ChoralSynthEngine {
                         durationSamples = dur,
                         peakGain = (volume * 0.80f).coerceIn(0.01f, 0.30f),
                         zone = choirZone,
-                        initPhase = (initPhase + 173.0) % TABLE_SIZE
+                        initPhase = (initPhase + 173.0) % TABLE_SIZE,
+                        glideFromFreq = glideFrom,
+                        glideSamples = glideSamples,
+                        customReleaseSamples = customRelSamples
                     )
                 )
             )
@@ -498,9 +527,75 @@ class ChoralSynthEngine {
                         durationSamples = dur,
                         peakGain = volume.coerceIn(0.01f, 0.36f),
                         zone = zone,
-                        initPhase = initPhase
+                        initPhase = initPhase,
+                        glideFromFreq = if (timbre == TimbreType.CHOIR_VOICE || timbre == TimbreType.ORGAN) glideFrom else freq,
+                        glideSamples = if (timbre == TimbreType.CHOIR_VOICE || timbre == TimbreType.ORGAN) glideSamples else 0L,
+                        customReleaseSamples = customRelSamples
                     )
                 )
+            )
+        }
+    }
+
+    /**
+     * Tactile soft air/wood pulse during "Respira 1 · 2" so pulse continuity never breaks.
+     */
+    fun playBreathCue(delaySec: Float, durationSec: Float = 0.085f, accent: Boolean = false) {
+        ensureStarted()
+        val now = totalSamples.get()
+        val start = now + (delaySec * sampleRate).toLong().coerceAtLeast(0L)
+        val dur = (durationSec * sampleRate).toLong().coerceAtLeast(sampleRate / 40L)
+        eventQueue.add(
+            SynthEvent.AddVoice(
+                buildVoice(
+                    keyId = null,
+                    isSequence = true,
+                    midi = 69,
+                    freq = if (accent) 520.0 else 410.0,
+                    timbre = TimbreType.RHODES,
+                    isPad = true,
+                    formant = VowelFormant.HA,
+                    isHigh = true,
+                    panL = 1f,
+                    panR = 1f,
+                    startSample = start,
+                    durationSamples = dur,
+                    peakGain = if (accent) 0.042f else 0.028f,
+                    zone = null,
+                    initPhase = 0.0,
+                    customReleaseSamples = 0.14 * sampleRate.toDouble(),
+                    isBreathPulse = true
+                )
+            )
+        )
+    }
+
+    /**
+     * Delicate tuning-fork welcome bloom calibrated to user's A4 Hz.
+     */
+    fun playWelcomeChime(a4Hz: Int) {
+        ensureStarted()
+        val notes = listOf(
+            Triple(69, 0.05f, 0.054f),  // A4 tuning fork core
+            Triple(76, 0.13f, 0.036f),  // E5 pure fifth harmonic
+            Triple(81, 0.21f, 0.028f)   // A5 crystalline octave overtone
+        )
+        notes.forEachIndexed { idx, (midi, delay, gain) ->
+            val pan = when (idx) {
+                0 -> 0f
+                1 -> -0.24f
+                else -> 0.24f
+            }
+            playScheduledTone(
+                midi = midi,
+                delaySec = delay,
+                durationSec = 0.72f - idx * 0.08f,
+                volume = gain,
+                a4Hz = a4Hz,
+                timbre = TimbreType.RHODES,
+                isPad = idx > 0,
+                stereoPan = pan,
+                releaseSec = 1.20f
             )
         }
     }
@@ -606,7 +701,11 @@ class ChoralSynthEngine {
         durationSamples: Long,
         peakGain: Float,
         zone: Sf2SoundFontLoader.Sf2Zone?,
-        initPhase: Double
+        initPhase: Double,
+        glideFromFreq: Double = freq,
+        glideSamples: Long = 0L,
+        customReleaseSamples: Double = -1.0,
+        isBreathPulse: Boolean = false
     ): ActiveVoice {
         val sf2Step = if (zone != null) {
             val rootFreq = 440.0 * 2.0.pow((zone.rootMidi - 69) / 12.0)
@@ -621,6 +720,10 @@ class ChoralSynthEngine {
             isSequence = isSequence,
             midi = midi,
             freqHz = freq,
+            glideFromFreqHz = glideFromFreq,
+            glideDurationSamples = glideSamples,
+            customReleaseSamples = customReleaseSamples,
+            isBreathPulse = isBreathPulse,
             timbre = timbre,
             isPad = isPad,
             pianoZone = pianoZoneForFreq(freq),
@@ -641,6 +744,10 @@ class ChoralSynthEngine {
 
     fun noteOff(keyId: String) {
         eventQueue.add(SynthEvent.NoteOff(keyId))
+    }
+
+    fun cancelFutureSequenceTones() {
+        eventQueue.add(SynthEvent.CancelPendingSequence)
     }
 
     fun stopSequenceTones() {
@@ -781,6 +888,14 @@ class ChoralSynthEngine {
                         }
                     }
                 }
+                SynthEvent.CancelPendingSequence -> {
+                    for (i in activeVoices.size - 1 downTo 0) {
+                        val v = activeVoices[i]
+                        if (v.isSequence && v.startSample > nowSample) {
+                            activeVoices.removeAt(i)
+                        }
+                    }
+                }
                 SynthEvent.StopSequence -> {
                     for (i in activeVoices.size - 1 downTo 0) {
                         val v = activeVoices[i]
@@ -824,7 +939,8 @@ class ChoralSynthEngine {
         val attackSustainSamples = 0.042 * srD
         val attackOrganSamples = 0.018 * srD
         val attackChoirSamples = 0.088 * srD
-        val releaseSamples = 0.20 * srD
+        val melodyReleaseSamples = 0.28 * srD
+        val padReleaseSamples = 0.48 * srD
         val fdnOut = FloatArray(8)
 
         while (running.get()) {
@@ -860,11 +976,17 @@ class ChoralSynthEngine {
                         v.releaseStartSample = autoEnd
                     }
 
+                    val voiceReleaseSamples = when {
+                        v.customReleaseSamples > 0.0 -> v.customReleaseSamples
+                        v.isPad -> padReleaseSamples
+                        else -> melodyReleaseSamples
+                    }
+
                     val activeRel = v.releaseStartSample
                     val targetEnv: Double
                     if (activeRel >= 0L) {
                         val relElapsed = (blockEndSample - activeRel).toDouble().coerceAtLeast(0.0)
-                        if (relElapsed >= releaseSamples && v.currentGain < 0.0005f) {
+                        if (relElapsed >= voiceReleaseSamples && v.currentGain < 0.0005f) {
                             activeVoices.removeAt(idx)
                             idx--
                             continue
@@ -877,7 +999,9 @@ class ChoralSynthEngine {
                             attackOrganSamples,
                             attackChoirSamples
                         )
-                        targetEnv = baseEnv * (1.0 - (relElapsed / releaseSamples).coerceIn(0.0, 1.0))
+                        val relNorm = (relElapsed / voiceReleaseSamples).coerceIn(0.0, 1.0)
+                        val smoothDecay = 0.5 * (1.0 + cos(PI * relNorm))
+                        targetEnv = baseEnv * smoothDecay
                     } else {
                         val elapsed = (blockEndSample - v.startSample).toDouble().coerceAtLeast(0.0)
                         targetEnv = envelopeBeforeRelease(
@@ -897,6 +1021,40 @@ class ChoralSynthEngine {
                     var gain = v.currentGain
 
                     val elapsedMid = (blockMidSample - v.startSample).toDouble().coerceAtLeast(0.0)
+                    val effFreq = if (v.glideDurationSamples > 0L && elapsedMid < v.glideDurationSamples.toDouble()) {
+                        val gt = (elapsedMid / v.glideDurationSamples.toDouble()).coerceIn(0.0, 1.0)
+                        val smooth = gt * gt * (3.0 - 2.0 * gt)
+                        v.glideFromFreqHz + (v.freqHz - v.glideFromFreqHz) * smooth
+                    } else {
+                        v.freqHz
+                    }
+
+                    // 0. Gentle filtered breath pulse cue ("Respira 1 · 2")
+                    if (v.isBreathPulse) {
+                        var lp = v.lpState
+                        var hp = v.breathHpState
+                        var kp = v.knockPhase
+                        val knockStep = (effFreq * TWO_PI) / srD
+                        for (s in firstSampleOffset until blockLen) {
+                            gain += gainStep
+                            rngState = rngState * 1664525 + 1013904223
+                            val white = ((rngState shr 16) and 0x7FFF) / 16384f - 1.0f
+                            lp += 0.18f * (white - lp)
+                            hp += 0.045f * (lp - hp)
+                            val airy = lp - hp
+                            val wood = sin(kp).toFloat() * 0.22f * exp(-elapsedMid / (0.018 * srD)).toFloat()
+                            kp += knockStep
+                            val out = (airy * 0.85f + wood) * gain
+                            mixBufL[offset + s] += out * v.panGainL
+                            mixBufR[offset + s] += out * v.panGainR
+                        }
+                        v.lpState = lp
+                        v.breathHpState = hp
+                        v.knockPhase = kp
+                        v.currentGain = targetGain
+                        idx--
+                        continue
+                    }
 
                     // 1. Optional SoundFont2 sample playback path
                     val zone = v.sf2Zone
@@ -950,7 +1108,7 @@ class ChoralSynthEngine {
                             v.choirLfoPhases[c] = nextLfo
                             // Organic pitch micro-wander + staggered entrance envelope
                             val drift = 1.0 + sin(nextLfo * 0.27) * 0.0009
-                            val f = v.freqHz * onsetSettle * CHOIR_DETUNE[c] * drift * (1.0 + sin(nextLfo) * vibRamp)
+                            val f = effFreq * onsetSettle * CHOIR_DETUNE[c] * drift * (1.0 + sin(nextLfo) * vibRamp)
                             choirSteps[c] = (f * TABLE_SIZE) / srD
 
                             val staggerSamples = CHOIR_STAGGER_SEC[c] * srD
@@ -977,6 +1135,7 @@ class ChoralSynthEngine {
                         val breathAmt = fb.breathAmount +
                             if (fb.prefix == PrefixType.BREATH_H) consonantMix * 0.07f
                             else if (fb.prefix == PrefixType.FRICATIVE_V) consonantMix * 0.045f else 0f
+                        val stereoSpreadMix = if (wideStereoChoir) 0.78f else 0.44f
 
                         for (s in firstSampleOffset until blockLen) {
                             gain += gainStep
@@ -1038,8 +1197,8 @@ class ChoralSynthEngine {
                                 if (flutter >= TWO_PI) flutter -= TWO_PI
                             }
 
-                            val outL = (shapedCenter + stereoDiff * 0.44f) * gain * v.panGainL
-                            val outR = (shapedCenter - stereoDiff * 0.44f) * gain * v.panGainR
+                            val outL = (shapedCenter + stereoDiff * stereoSpreadMix) * gain * v.panGainL
+                            val outR = (shapedCenter - stereoDiff * stereoSpreadMix) * gain * v.panGainR
                             mixBufL[offset + s] += outL
                             mixBufR[offset + s] += outR
                         }
@@ -1136,9 +1295,9 @@ class ChoralSynthEngine {
                         // Choral Pipe Organ: dual 8' Principal rank + soft 16' sub-octave + wind chiff at attack
                         val chiffEnv = exp(-elapsedMid / (0.022 * srD)).toFloat()
                         val table = if (v.freqHz < 230.0) organLowTable else organHighTable
-                        val step1 = (v.freqHz * 0.9991 * TABLE_SIZE) / srD
-                        val step2 = (v.freqHz * 1.0009 * TABLE_SIZE) / srD
-                        val stepSub = (v.freqHz * 0.5 * TABLE_SIZE) / srD
+                        val step1 = (effFreq * 0.9991 * TABLE_SIZE) / srD
+                        val step2 = (effFreq * 1.0009 * TABLE_SIZE) / srD
+                        val stepSub = (effFreq * 0.5 * TABLE_SIZE) / srD
                         var p1 = v.phase1; var p2 = v.phase2; var p3 = v.phase3
                         var lp = v.lpState
 

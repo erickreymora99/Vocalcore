@@ -23,19 +23,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,20 +67,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.ChoralCatalog
-import com.example.model.ExerciseCategory
 import com.example.model.GuideVoiceMode
 import com.example.model.NoteHelper
 import com.example.model.NoteNotation
 import com.example.model.SweepDirection
 import com.example.model.UserRole
+import com.example.model.WarmupPhase
 import com.example.ui.VocalCorUiState
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
 import kotlin.math.roundToInt
 
@@ -93,9 +100,9 @@ fun OnboardingDialog(
                 .fillMaxWidth(0.92f)
                 .padding(vertical = 16.dp)
                 .testTag("onboarding_dialog"),
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            border = BorderStroke(1.dp, ext.lineSubtle)
         ) {
             Column(
                 modifier = Modifier
@@ -112,7 +119,7 @@ fun OnboardingDialog(
                         contentDescription = stringResource(R.string.cd_tuning_fork_logo),
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                     )
                     Column {
                         Text(
@@ -121,9 +128,9 @@ fun OnboardingDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "¿Cómo vas a usar el estudio hoy?",
+                            text = "¿Cómo vas a usar el ensayo hoy?",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = ext.inkSecondary
                         )
                     }
                 }
@@ -131,16 +138,16 @@ fun OnboardingDialog(
                 RoleOptionCard(
                     title = "Dirijo un coro",
                     subtitle = "Vista SATB completa con avisos por cuerda y puente",
-                    dotColor = MaterialTheme.colorScheme.primary,
+                    dotColor = ext.accentAmber,
                     tag = "onboarding_role_director",
                     onClick = { onPickRole(UserRole.DIRECTOR) },
                     onPreview = null
                 )
 
                 Text(
-                    text = "O ELIGE TU CUERDA (TOCA EL ALTAVOZ PARA OÍR SU REGISTRO)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "O elige tu cuerda (toca el altavoz para oír su registro)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.inkSecondary
                 )
 
                 RoleOptionCard("Soprano", "Registro agudo femenino (Do4 – Fa5+)", ext.soprano, "onboarding_role_soprano", { onPickRole(UserRole.SOPRANO) }) {
@@ -160,9 +167,13 @@ fun OnboardingDialog(
                     onClick = onOpenRangeTest,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 50.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("onboarding_range_test_button"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ext.accentAmber,
+                        contentColor = ext.onAccentAmber
+                    )
                 ) {
                     Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -203,9 +214,9 @@ private fun RoleOptionCard(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .testTag(tag),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, ext.outlineSubtle)
+        shape = RoundedCornerShape(8.dp),
+        color = ext.surfaceHigh.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, ext.lineSubtle)
     ) {
         Row(
             modifier = Modifier
@@ -223,13 +234,13 @@ private fun RoleOptionCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ext.inkSecondary
                 )
             }
             if (onPreview != null) {
@@ -272,18 +283,18 @@ fun ExercisePickerSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Biblioteca de ejercicios",
-                style = MaterialTheme.typography.titleLarge,
+                text = "Secuencia de 9 fases",
+                style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            ExerciseCategory.entries.forEach { cat ->
-                val list = ChoralCatalog.exercises.filter { it.category == cat }
+            WarmupPhase.entries.forEach { phase ->
+                val list = ChoralCatalog.exercises.filter { it.phase == phase }
                 if (list.isNotEmpty()) {
                     Text(
-                        text = cat.label.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = "Fase ${phase.order} · ${phase.label}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.accentAmber
                     )
                     list.forEach { ex ->
                         val selected = ex.index == selectedIndex
@@ -292,18 +303,15 @@ fun ExercisePickerSheet(
                                 onSelectExercise(ex.index)
                                 onDismiss()
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
-                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh.copy(alpha = 0.55f),
                             border = BorderStroke(
                                 1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else ext.outlineSubtle
+                                if (selected) ext.accentAmber else ext.lineSubtle
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 56.dp)
                                 .testTag("exercise_option_${ex.index}")
                         ) {
                             Row(
@@ -316,31 +324,25 @@ fun ExercisePickerSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = ex.name,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = ex.goal,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = ext.inkSecondary
                                     )
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surface
-                                ) {
-                                    Text(
-                                        text = ex.style.label,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                                Text(
+                                    text = ex.dynamicMarking,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ext.inkSecondary
+                                )
                                 if (selected) {
                                     Icon(
                                         Icons.Filled.Check,
                                         contentDescription = "Seleccionado",
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = ext.accentAmber,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -367,9 +369,9 @@ fun RootNotePickerDialog(
     val validRoots = (NoteHelper.MIN_MIDI..NoteHelper.MAX_MIDI).filter(fitsRoot)
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, ext.lineSubtle),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("root_note_picker_dialog")
@@ -388,7 +390,7 @@ fun RootNotePickerDialog(
                 Text(
                     text = "Salta directamente a cualquier nota dentro del rango activo.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ext.inkSecondary
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -398,31 +400,31 @@ fun RootNotePickerDialog(
                         val selected = r == currentRootMidi
                         Surface(
                             onClick = { onSelectRoot(r) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else ext.outlineSubtle),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) ext.accentAmber else ext.surfaceHigh,
+                            border = BorderStroke(1.dp, if (selected) ext.accentAmber else ext.lineSubtle),
                             modifier = Modifier
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("root_pick_$r")
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = NoteHelper.noteName(r + activeShift, notation),
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (selected) ext.onAccentAmber else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text("Cerrar")
                     }
                 }
@@ -463,11 +465,10 @@ fun ControlsBottomSheet(
         ) {
             Text(
                 text = "Tempo, mezcla y recorrido",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Tempo Row + Slider
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -483,12 +484,9 @@ fun ControlsBottomSheet(
                         Icon(Icons.Filled.Remove, contentDescription = "Bajar tempo")
                     }
                     Text(
-                        text = "${uiState.bpm} BPM",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = MaterialTheme.colorScheme.primary
+                        text = "${uiState.bpm} ppm",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ext.accentAmber
                     )
                     IconButton(
                         onClick = { onSetBpm((uiState.bpm + 4).coerceAtMost(152)) },
@@ -502,7 +500,7 @@ fun ControlsBottomSheet(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("studio_tap_tempo_button"),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(8.dp)
                 ) {
                     Icon(Icons.Filled.TouchApp, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -516,8 +514,7 @@ fun ControlsBottomSheet(
                 modifier = Modifier.testTag("studio_bpm_slider")
             )
 
-            // Semitone Step
-            Text("SALTO ENTRE FRASES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Salto entre frases", style = MaterialTheme.typography.labelLarge, color = ext.inkSecondary)
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = uiState.stepSemitones == 1,
@@ -533,8 +530,7 @@ fun ControlsBottomSheet(
                 ) { Text("Tono entero (2)") }
             }
 
-            // Sweep Direction
-            Text("DIRECCIÓN AUTOMÁTICA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Dirección automática", style = MaterialTheme.typography.labelLarge, color = ext.inkSecondary)
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SweepDirection.entries.forEachIndexed { i, dir ->
                     SegmentedButton(
@@ -546,9 +542,8 @@ fun ControlsBottomSheet(
                 }
             }
 
-            // Guide Voice (Director or Solo)
             if (uiState.role == UserRole.SOLO || uiState.isDirectorView) {
-                Text("VOZ GUÍA / OCTAVA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Voz guía / octava", style = MaterialTheme.typography.labelLarge, color = ext.inkSecondary)
                 val modes = if (uiState.isDirectorView) {
                     GuideVoiceMode.entries
                 } else {
@@ -566,17 +561,16 @@ fun ControlsBottomSheet(
                 }
             }
 
-            // Balance Guide vs Accompaniment
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Balance Guía / Colchón", style = MaterialTheme.typography.titleMedium)
+                Text("Balance guía / piano", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = "Guía ${(uiState.guideMix * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFontFamily),
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ext.accentAmber
                 )
             }
             Slider(
@@ -586,11 +580,10 @@ fun ControlsBottomSheet(
                 modifier = Modifier.testTag("studio_guide_mix_slider")
             )
 
-            // Bridge & SATB Chord switches
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, ext.outlineSubtle)
+                shape = RoundedCornerShape(8.dp),
+                color = ext.surfaceHigh.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, ext.lineSubtle)
             ) {
                 Row(
                     modifier = Modifier
@@ -600,8 +593,8 @@ fun ControlsBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Extensión de puente (+ Puente)", style = MaterialTheme.typography.titleMedium)
-                        Text("Amplía el recorrido hacia graves y agudos extremos", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Extensión de puente (+ Puente)", style = MaterialTheme.typography.titleSmall)
+                        Text("Amplía el recorrido hacia graves y agudos", style = MaterialTheme.typography.bodyMedium, color = ext.inkSecondary)
                     }
                     Switch(
                         checked = uiState.bridgeEnabled,
@@ -613,9 +606,9 @@ fun ControlsBottomSheet(
 
             if (uiState.isDirectorView) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, ext.outlineSubtle)
+                    shape = RoundedCornerShape(8.dp),
+                    color = ext.surfaceHigh.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, ext.lineSubtle)
                 ) {
                     Row(
                         modifier = Modifier
@@ -625,8 +618,8 @@ fun ControlsBottomSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Referencia en acorde SATB", style = MaterialTheme.typography.titleMedium)
-                            Text("Arpegia las 4 voces al dar la nota de entrada", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Referencia en acorde SATB", style = MaterialTheme.typography.titleSmall)
+                            Text("Arpegia las 4 voces al dar la nota de entrada", style = MaterialTheme.typography.bodyMedium, color = ext.inkSecondary)
                         }
                         Switch(
                             checked = uiState.satbChordMode,
@@ -699,9 +692,18 @@ fun ToolsBottomSheet(
     onOpenControls: () -> Unit,
     onToggleAccompaniment: (Boolean) -> Unit,
     onToggleBackgroundPlayback: (Boolean) -> Unit,
-    onOpenLectern: () -> Unit
+    onOpenLectern: () -> Unit,
+    onOpenChordPad: () -> Unit = {},
+    onGiveReference: () -> Unit = {},
+    onPlayOnce: () -> Unit = {},
+    onToggleLockPitch: () -> Unit = {},
+    onReverseHere: () -> Unit = {},
+    onToggleVowelMod: (Boolean) -> Unit = {}
 ) {
+    val ext = LocalVocalCorColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val goingUp = uiState.currentDirection > 0
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -713,108 +715,52 @@ fun ToolsBottomSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Herramientas del estudio",
-                style = MaterialTheme.typography.titleLarge,
+                text = "Más controles de ensayo",
+                style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Text(
-                text = "Módulos avanzados de dirección, voz y acompañamiento.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(2.dp))
 
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onOpenLectern()
-                },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("tool_open_lectern")
+            // Grupo 1: Sonido
+            Text("Sonido", style = MaterialTheme.typography.labelLarge, color = ext.accentAmber)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(Icons.Filled.Fullscreen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Modo Atril (Pantalla completa)", style = MaterialTheme.typography.titleMedium)
-                        Text("Lectura gigante de sílaba, nota y transporte para ensayo", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                StudioActionTile(
+                    icon = Icons.Filled.GraphicEq,
+                    label = "Acordes",
+                    active = uiState.showChordPadSheet,
+                    tag = "studio_chord_pad_button",
+                    onClick = {
+                        onDismiss()
+                        onOpenChordPad()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                StudioActionTile(
+                    icon = Icons.Filled.Piano,
+                    label = "Piano",
+                    active = uiState.showPianoSheet,
+                    tag = "studio_piano_button",
+                    onClick = {
+                        onDismiss()
+                        onOpenPiano()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                StudioActionTile(
+                    icon = Icons.Filled.Mic,
+                    label = "Voz",
+                    active = uiState.coachEnabled,
+                    tag = "studio_coach_button",
+                    onClick = { onToggleCoach() },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onOpenPiano()
-                },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("tool_open_piano")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(Icons.Filled.Piano, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Teclado de Piano SATB", style = MaterialTheme.typography.titleMedium)
-                        Text("Toca notas sueltas o desliza glissando", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onOpenControls()
-                },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("tool_open_controls")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Tempo, pulso y mezcla", style = MaterialTheme.typography.titleMedium)
-                        Text("Ajusta BPM, tap tempo, salto y mezcla guía/piano", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
-            ToolSwitchRow(
-                icon = Icons.Filled.Mic,
-                title = "Evaluar voz con micrófono",
-                subtitle = "Seguimiento de afinación en vivo sobre la melodía",
-                checked = uiState.coachEnabled,
-                tag = "tool_switch_coach",
-                onCheckedChange = { onToggleCoach() }
-            )
-            ToolSwitchRow(
-                icon = Icons.Filled.Groups,
-                title = "Consola de Director (SATB)",
-                subtitle = "Muestra las 4 cuerdas sobre el escenario (toque largo para solo)",
-                checked = uiState.showSatb,
-                tag = "tool_switch_satb",
-                onCheckedChange = onToggleSatb
-            )
             ToolSwitchRow(
                 icon = Icons.Filled.MusicNote,
                 title = "Acompañamiento armónico",
@@ -823,6 +769,50 @@ fun ToolsBottomSheet(
                 tag = "tool_switch_accompaniment",
                 onCheckedChange = onToggleAccompaniment
             )
+
+            if (uiState.isDirectorView) {
+                ToolSwitchRow(
+                    icon = Icons.Filled.Tune,
+                    title = "Modificación vocálica en agudos",
+                    subtitle = "Sugiere ajuste de vocales al superar el pasaje",
+                    checked = uiState.vowelModificationEnabled,
+                    tag = "tool_switch_vowel_mod",
+                    onCheckedChange = onToggleVowelMod
+                )
+            }
+
+            HorizontalDivider(color = ext.lineSubtle)
+
+            // Grupo 2: Tempo y vista
+            Text("Tempo y vista", style = MaterialTheme.typography.labelLarge, color = ext.accentAmber)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudioActionTile(
+                    icon = Icons.Filled.Tune,
+                    label = "${uiState.bpm} ppm",
+                    active = uiState.showControlsSheet,
+                    tag = "studio_controls_button",
+                    onClick = {
+                        onDismiss()
+                        onOpenControls()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                StudioActionTile(
+                    icon = Icons.Filled.Fullscreen,
+                    label = "Modo Atril",
+                    active = uiState.isLecternMode,
+                    tag = "tool_open_lectern",
+                    onClick = {
+                        onDismiss()
+                        onOpenLectern()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
             ToolSwitchRow(
                 icon = Icons.Filled.PlayCircle,
                 title = "Reproducir en segundo plano",
@@ -830,6 +820,104 @@ fun ToolsBottomSheet(
                 checked = uiState.backgroundPlaybackEnabled,
                 tag = "tool_switch_background_playback",
                 onCheckedChange = onToggleBackgroundPlayback
+            )
+
+            HorizontalDivider(color = ext.lineSubtle)
+
+            // Grupo 3: Pasos
+            Text("Pasos", style = MaterialTheme.typography.labelLarge, color = ext.accentAmber)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudioActionTile(
+                    icon = Icons.Filled.MusicNote,
+                    label = "Nota",
+                    active = false,
+                    tag = "transport_reference_button",
+                    onClick = {
+                        onDismiss()
+                        onGiveReference()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                StudioActionTile(
+                    icon = Icons.Filled.Replay,
+                    label = "Repetir",
+                    active = false,
+                    tag = "transport_repeat_button",
+                    onClick = {
+                        onDismiss()
+                        onPlayOnce()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                StudioActionTile(
+                    icon = if (uiState.lockPitch) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                    label = if (uiState.lockPitch) "Fijo" else "Fijar",
+                    active = uiState.lockPitch,
+                    tag = "transport_lock_button",
+                    onClick = onToggleLockPitch,
+                    modifier = Modifier.weight(1f)
+                )
+                StudioActionTile(
+                    icon = if (goingUp) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                    label = "Invertir",
+                    active = uiState.isPlaying && !goingUp,
+                    tag = "transport_reverse_button",
+                    onClick = onReverseHere,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            ToolSwitchRow(
+                icon = Icons.Filled.Groups,
+                title = "Consola de Director (SATB)",
+                subtitle = "Muestra las 4 cuerdas (toque largo para solo)",
+                checked = uiState.showSatb,
+                tag = "tool_switch_satb",
+                onCheckedChange = onToggleSatb
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudioActionTile(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalVocalCorColors.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, if (active) ext.accentAmber else ext.lineSubtle),
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = if (active) ext.accentAmber else ext.inkSecondary
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -846,9 +934,9 @@ private fun ToolSwitchRow(
 ) {
     val ext = LocalVocalCorColors.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, ext.outlineSubtle)
+        shape = RoundedCornerShape(8.dp),
+        color = ext.surfaceHigh.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, ext.lineSubtle)
     ) {
         Row(
             modifier = Modifier
@@ -860,19 +948,19 @@ private fun ToolSwitchRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (checked) ext.accentAmber else ext.inkSecondary,
                 modifier = Modifier.size(22.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ext.inkSecondary
                 )
             }
             Switch(
@@ -897,7 +985,9 @@ fun MicrophoneRationaleDialog(
         confirmButton = {
             Button(
                 onClick = onGrant,
-                modifier = Modifier.testTag("mic_rationale_allow")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("mic_rationale_allow")
             ) {
                 Text(stringResource(R.string.mic_grant))
             }
@@ -905,7 +995,9 @@ fun MicrophoneRationaleDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = onUseDemo,
-                modifier = Modifier.testTag("mic_rationale_demo")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("mic_rationale_demo")
             ) {
                 Text(stringResource(R.string.mic_demo_fallback))
             }
@@ -922,7 +1014,9 @@ fun PrivacyPolicyDialog(onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("privacy_close_button")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("privacy_close_button")
             ) {
                 Text("Entendido")
             }

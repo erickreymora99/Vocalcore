@@ -21,8 +21,38 @@ enum class NoteNotation(val key: String, val label: String) {
     }
 }
 
+enum class VowelIpaPreference(val key: String, val label: String) {
+    PURE_ES("es", "Vocales puras [i e a o u]"),
+    ANGLO("anglo", "Abiertas /ɛ ɔ/")
+}
+
+enum class EvidenceLevel(val code: String, val label: String) {
+    A("A", "[A] Estudio o revisión con revisión por pares"),
+    B("B", "[B] Literatura pedagógica especializada"),
+    C("C", "[C] Práctica habitual de dirección coral"),
+    D("D", "[D] Criterio de diseño")
+}
+
+enum class TunerConfidence(val label: String) {
+    HIGH("Confianza alta"),
+    MEDIUM("Confianza media"),
+    LOW("Confianza baja · señal inestable")
+}
+
+enum class WarmupPhase(val order: Int, val label: String) {
+    BODY(1, "Cuerpo y alineación"),
+    BREATH(2, "Respiración"),
+    SOVT(3, "Encendido SOVT"),
+    ONSET(4, "Inicio del sonido"),
+    RESONANCE(5, "Resonancia"),
+    EXTENSION(6, "Extensión y puente"),
+    AGILITY(7, "Agilidad"),
+    UNIFICATION(8, "Unificación"),
+    COOLDOWN(9, "Enfriamiento")
+}
+
 enum class UserRole(val key: String, val label: String) {
-    SOLO("solo", "Coralista (General)"),
+    SOLO("solo", "Corista (General)"),
     DIRECTOR("dir", "Director (SATB)"),
     SOPRANO("3", "Soprano"),
     MEZZO("2", "Mezzo / Contralto"),
@@ -119,6 +149,17 @@ enum class GuideVoiceMode(val key: String, val label: String) {
     }
 }
 
+enum class DirectorFocus(val key: String, val label: String) {
+    WOMEN_ONLY("wom", "Agudas"),
+    MEN_ONLY("men", "Graves"),
+    ALL("all", "Todas"),
+    CHORD("chord", "Acorde");
+
+    companion object {
+        fun fromKey(key: String?): DirectorFocus = entries.firstOrNull { it.key == key } ?: ALL
+    }
+}
+
 enum class CoachMode(val key: String, val label: String) {
     CALL_RESPONSE("cr", "Escucha y repite"),
     SIMULTANEOUS("sim", "Simultáneo"),
@@ -139,21 +180,30 @@ enum class ExerciseCategory(val label: String) {
     SOVT("Encendido y SOVT"),
     RESONANCE("Resonancia y vocales"),
     AGILITY("Agilidad y aire"),
-    BRIDGE_BLEND("Puente y empaste")
+    BRIDGE_BLEND("Puente y unificación")
 }
 
 enum class VoiceZoneStatus { OK, LOW_BRIDGE, HIGH_BRIDGE, OUT }
 
 enum class VocalRegister(val label: String, val tip: String) {
-    CHEST_LOW("Pecho grave", "Resonancia costal cálida, laringe relajada, cero empuje"),
-    CHEST_MID("Centro / Pecho", "Emisión natural y proyectada en la máscara frontal"),
-    MIXED("Voz mixta", "Equilibrio TA/CT · aligera el peso preparando el puente"),
-    PASSAGGIO("Passaggio (Puente)", "Cobertura vocal (/u/–/o/), mandíbula suelta y aire continuo"),
-    HEAD("Voz de cabeza", "Sonido flotado, espacio vertical y aire ágil sin presión"),
-    OUT_OF_RANGE("Extensión límite", "Usa «+ Puente» solo con técnica ligera")
+    CHEST_LOW("Pecho grave", "Resonancia frontal ligera, cero presión cervical"),
+    CHEST_MID("Zona cómoda", "Emisión natural en la máscara, nivel mezzoforte suave"),
+    MIXED("Voz mixta", "Aligera el peso de pecho preparando el pasaje"),
+    PASSAGGIO("Zona de pasaje", "Cobertura suave sin apretar ni ensanchar vocales"),
+    HEAD("Voz de cabeza", "Sonido flotado, espacio vertical y aire continuo"),
+    OUT_OF_RANGE("Extensión límite", "Usa «+ Puente» solo con dinámica ligera")
 }
 
 enum class AlertLevel { INFO, ENTER, WARN, STOP }
+
+/**
+ * Zonas orientativas de pasaje (editables por el usuario o tras prueba de tesitura;
+ * las fuentes difieren según fisionomía y cuerda, por lo que nunca son fijas).
+ */
+data class PassaggioZone(
+    val firstPassaggioMidi: Int,
+    val secondPassaggioMidi: Int
+)
 
 data class VoicePart(
     val index: Int,
@@ -182,12 +232,25 @@ data class ExerciseEvent(
     val notes: List<Int>,
     val beats: Float,
     val staccatoSecFactor: Float? = null,
-    val syllable: String
-)
+    val syllable: String,
+    val vowel: String = syllable,
+    val ipaEs: String = "",
+    val ipaAnglo: String = ipaEs,
+    val modVowel: String = vowel,
+    val scaleDegree: String = "1"
+) {
+    fun displayVowel(allowMod: Boolean, abovePassaggio: Boolean): String =
+        if (allowMod && abovePassaggio) modVowel else vowel
+
+    fun displayIpa(pref: VowelIpaPreference): String =
+        if (pref == VowelIpaPreference.ANGLO) ipaAnglo else ipaEs
+}
 
 data class VocalExercise(
     val index: Int,
+    val id: String = "ex_$index",
     val name: String,
+    val phase: WarmupPhase = WarmupPhase.RESONANCE,
     val category: ExerciseCategory,
     val style: ExerciseStyle,
     val goal: String,
@@ -197,7 +260,19 @@ data class VocalExercise(
     val dirHow: String,
     val dirAvoid: String,
     val events: List<ExerciseEvent>,
-    val tailBeats: Float = 2f
+    val tailBeats: Float = 2f,
+    val scalePatternLabel: String = "1-3-5-3-1",
+    val defaultBpm: Int = 88,
+    val descendFirst: Boolean = false,
+    val stepSemitones: Int = 1,
+    val comfortRangeHint: String = "Zona cómoda",
+    val dynamicMarking: String = "mf suave",
+    val safetyNotice: String = ChoralCatalog.SAFETY_NOTICE,
+    val evidenceLevel: EvidenceLevel = EvidenceLevel.C,
+    val isGuidedOnly: Boolean = false,
+    val usesSovtTimer: Boolean = false,
+    val isExtensionPhase: Boolean = false,
+    val defaultGuidedSeconds: Int = 45
 ) {
     val totalBeats: Float get() = events.sumOf { it.beats.toDouble() }.toFloat()
     val minOffset: Int get() = events.flatMap { it.notes }.minOrNull() ?: 0
@@ -209,7 +284,8 @@ data class RoutineStep(
     val bpm: Int,
     val steps: Int,
     val mode: SweepDirection,
-    val label: String
+    val label: String,
+    val durationSecOverride: Int? = null
 )
 
 data class VocalRoutine(
@@ -220,11 +296,16 @@ data class VocalRoutine(
     val tags: List<String>,
     val steps: List<RoutineStep>
 ) {
-    fun estimatedMinutes(exercises: List<VocalExercise>): Int {
-        var sec = 30.0
+    fun estimatedMinutes(exercises: List<VocalExercise>, sovtDurationSec: Int = 75): Int {
+        var sec = 0.0
         for (st in steps) {
-            val patB = exercises[st.exerciseIndex].let { it.totalBeats + it.tailBeats }
-            sec += st.steps * (4.0 + patB) * (60.0 / st.bpm)
+            val ex = exercises[st.exerciseIndex]
+            sec += when {
+                st.durationSecOverride != null -> st.durationSecOverride.toDouble()
+                ex.usesSovtTimer -> sovtDurationSec.toDouble()
+                ex.isGuidedOnly -> ex.defaultGuidedSeconds.toDouble()
+                else -> st.steps * (3.5 + ex.totalBeats + ex.tailBeats) * (60.0 / st.bpm)
+            }
         }
         return (sec / 60.0).roundToInt().coerceAtLeast(1)
     }
@@ -247,20 +328,19 @@ object NoteHelper {
         "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"
     )
 
-    // Classic 5-limit + septimal pure ratios relative to chord/tonal root
     private val JUST_RATIOS = doubleArrayOf(
-        1.0,        // Unison
-        16.0 / 15.0,// m2
-        9.0 / 8.0,  // M2
-        6.0 / 5.0,  // m3
-        5.0 / 4.0,  // M3
-        4.0 / 3.0,  // P4
-        45.0 / 32.0,// tritone
-        3.0 / 2.0,  // P5
-        8.0 / 5.0,  // m6
-        5.0 / 3.0,  // M6
-        7.0 / 4.0,  // harmonic m7 (pure choral dominant 7th)
-        15.0 / 8.0  // M7
+        1.0,
+        16.0 / 15.0,
+        9.0 / 8.0,
+        6.0 / 5.0,
+        5.0 / 4.0,
+        4.0 / 3.0,
+        45.0 / 32.0,
+        3.0 / 2.0,
+        8.0 / 5.0,
+        5.0 / 3.0,
+        7.0 / 4.0,
+        15.0 / 8.0
     )
 
     fun noteName(midi: Int, notation: NoteNotation = NoteNotation.LATIN): String {
@@ -312,7 +392,7 @@ object RoutineShareCodec {
             put("n", routine.name.take(42))
             put("d", routine.description.take(120))
             val arr = JSONArray()
-            routine.steps.take(8).forEach { st ->
+            routine.steps.take(12).forEach { st ->
                 arr.put(
                     JSONObject().apply {
                         put("e", st.exerciseIndex)
@@ -320,6 +400,7 @@ object RoutineShareCodec {
                         put("s", st.steps)
                         put("m", st.mode.key)
                         put("l", st.label.take(48))
+                        if (st.durationSecOverride != null) put("t", st.durationSecOverride)
                     }
                 )
             }
@@ -349,14 +430,15 @@ object RoutineShareCodec {
             val desc = obj.optString("d").trim().take(120)
             val arr = obj.optJSONArray("st") ?: return null
             val steps = mutableListOf<RoutineStep>()
-            for (i in 0 until arr.length().coerceAtMost(8)) {
+            for (i in 0 until arr.length().coerceAtMost(12)) {
                 val item = arr.optJSONObject(i) ?: continue
                 val exIdx = item.optInt("e", 0).coerceIn(0, ChoralCatalog.exercises.lastIndex)
-                val bpm = item.optInt("b", 92).coerceIn(56, 152)
-                val count = item.optInt("s", 6).coerceIn(2, 14)
+                val bpm = item.optInt("b", 88).coerceIn(56, 152)
+                val count = item.optInt("s", 6).coerceIn(1, 14)
                 val mode = SweepDirection.fromKey(item.optString("m"))
                 val label = item.optString("l").ifBlank { ChoralCatalog.exercises[exIdx].name }.take(48)
-                steps.add(RoutineStep(exIdx, bpm, count, mode, label))
+                val dur = if (item.has("t")) item.optInt("t") else null
+                steps.add(RoutineStep(exIdx, bpm, count, mode, label, dur))
             }
             if (steps.isEmpty()) return null
             ImportedRoutine(name, desc, steps)
@@ -367,331 +449,546 @@ object RoutineShareCodec {
 }
 
 object ChoralCatalog {
+    const val SAFETY_NOTICE = "Si sientes dolor, mareo o ronquera, detente."
+
+    // Zonas orientativas de primer y segundo pasaje por cuerda (editables por usuario/director)
+    val defaultPassaggioZones = listOf(
+        PassaggioZone(firstPassaggioMidi = 58, secondPassaggioMidi = 63), // Bajo/Barítono (~Sib3 / Mib4)
+        PassaggioZone(firstPassaggioMidi = 62, secondPassaggioMidi = 67), // Tenor (~Re4 / Sol4)
+        PassaggioZone(firstPassaggioMidi = 64, secondPassaggioMidi = 76), // Mezzo/Alto (~Mi4 / Mi5)
+        PassaggioZone(firstPassaggioMidi = 65, secondPassaggioMidi = 77)  // Soprano (~Fa4 / Fa5)
+    )
+
     val defaultVoices = listOf(
         VoicePart(
             index = 0,
             shortName = "Bajos",
             fullName = "Barítonos / Bajos",
-            loComfort = 43, hiComfort = 61,
+            loComfort = 43, hiComfort = 60,
             loFull = 38, hiFull = 65,
             shift = 0,
-            lowBridgeMsg = "Bajo profundo (Pecho grave): aire ligero y resonancia frontal sin hundir la barbilla",
-            highBridgeMsg = "Barítono (Passaggio agudo): aligera el peso de pecho al subir por Re4"
+            lowBridgeMsg = "Registro grave: flujo de aire continuo sin presionar la barbilla",
+            highBridgeMsg = "Zona de pasaje grave: vocal estable, volumen moderado"
         ),
         VoicePart(
             index = 1,
             shortName = "Tenor",
             fullName = "Tenores",
-            loComfort = 47, hiComfort = 65,
+            loComfort = 47, hiComfort = 64,
             loFull = 45, hiFull = 69,
             shift = 0,
-            lowBridgeMsg = "Tenor (Pecho grave): sonido cálido adelante sin presionar la laringe",
-            highBridgeMsg = "Tenor (Passaggio agudo): redondea hacia /u/–/o/, cero empuje"
+            lowBridgeMsg = "Centro grave: sonido adelante sin empujar",
+            highBridgeMsg = "Zona de pasaje tenor: aligera el volumen manteniendo vocal clara"
         ),
         VoicePart(
             index = 2,
             shortName = "Mezzo",
             fullName = "Mezzos / Contraltos",
-            loComfort = 55, hiComfort = 73,
+            loComfort = 55, hiComfort = 72,
             loFull = 52, hiFull = 77,
             shift = 12,
-            lowBridgeMsg = "Contralto (Pecho grave): pecho ligero y brillante en la máscara",
-            highBridgeMsg = "Mezzosoprano (Passaggio agudo): mezcla ligera arriba; contraltos sin tensión"
+            lowBridgeMsg = "Registro grave: mezcla ligera y postura erguida",
+            highBridgeMsg = "Zona de pasaje: evita abrir lateralmente al subir"
         ),
         VoicePart(
             index = 3,
             shortName = "Sopra.",
             fullName = "Sopranos",
-            loComfort = 60, hiComfort = 77,
+            loComfort = 60, hiComfort = 76,
             loFull = 57, hiFull = 84,
             shift = 12,
-            lowBridgeMsg = "Soprano (Registro grave): entrada suave en pecho ligero / mezcla",
-            highBridgeMsg = "Soprano (Passaggio agudo): boca vertical, aire ágil, cero tensión"
+            lowBridgeMsg = "Centro grave: entrada suave sobre el aire",
+            highBridgeMsg = "Zona de pasaje agudo: espacio vertical y aire continuo"
         )
     )
 
     val exercises = listOf(
+        // 0 · Fase 1: Cuerpo y alineación
         VocalExercise(
             index = 0,
-            name = "1 · Encendido (brrr)",
+            id = "body_align",
+            name = "Alineación corporal",
+            phase = WarmupPhase.BODY,
             category = ExerciseCategory.SOVT,
-            style = ExerciseStyle.LEGATO,
-            goal = "Despertar las cuerdas sin choque bajando desde tu centro cómodo.",
-            how = "Haz vibrar los labios («brrr»). Si te cuesta, apoya dos dedos en las mejillas o usa «vvv».",
-            avoid = "No empujes aire en exceso ni aprietes el cuello al bajar.",
-            dirGoal = "Aire fluido en 2 tiempos con labios sueltos («brrr» o «vvv»).",
-            dirHow = "Vigilar hombros relajados y que nadie empuje volumen abajo.",
-            dirAvoid = "Gesto amplio descendente, sin golpes rígidos.",
+            style = ExerciseStyle.SUSTAIN,
+            goal = "Preparar la postura de ensayo y soltar cuello y hombros antes de cantar.",
+            how = "Pies al ancho de caderas, rodillas sueltas, hombros bajos y mirada al frente en silencio.",
+            avoid = "No bloquees las rodillas ni adelantes la cabeza.",
+            dirGoal = "Alinear al grupo desde el apoyo hasta la cabeza sin tensión.",
+            dirHow = "Revisar cuello largo, pecho tranquilo y brazos sueltos durante 30–45 s.",
+            dirAvoid = "Gesto lento hacia arriba con las palmas pidiendo calma.",
             events = listOf(
-                ExerciseEvent(listOf(7), 1f, syllable = "BRRR"),
-                ExerciseEvent(listOf(5), 1f, syllable = "BRRR"),
-                ExerciseEvent(listOf(4), 1f, syllable = "BRRR"),
-                ExerciseEvent(listOf(2), 1f, syllable = "BRRR"),
-                ExerciseEvent(listOf(0), 2f, syllable = "BRRR")
+                ExerciseEvent(listOf(0), 4f, syllable = "POSTURA", vowel = "—", ipaEs = "en silencio", scaleDegree = "—")
             ),
-            tailBeats = 2f
+            tailBeats = 1f,
+            scalePatternLabel = "Guía silenciosa",
+            defaultBpm = 72,
+            descendFirst = false,
+            dynamicMarking = "Silencio",
+            evidenceLevel = EvidenceLevel.C,
+            isGuidedOnly = true,
+            defaultGuidedSeconds = 45
         ),
+        // 1 · Fase 2: Respiración
         VocalExercise(
             index = 1,
-            name = "2 · Resonancia (ming‑oh)",
-            category = ExerciseCategory.RESONANCE,
-            style = ExerciseStyle.LEGATO,
-            goal = "Conectar la vibración nasal frontal con una vocal abierta y redonda.",
-            how = "Empieza en «ming» sintiendo cosquilleo nasal y abre suave hacia «oh» sin mover la lengua.",
-            avoid = "Evita que el sonido caiga hacia la garganta al abrir.",
-            dirGoal = "Mantener la colocación frontal de «ming» al abrir a «oh».",
-            dirHow = "Escuchar que Mezzos y Bajos no oscurezcan demasiado la «oh».",
-            dirAvoid = "Gesto hacia adelante proyectando en la máscara.",
+            id = "breath_flow",
+            name = "Respiración y pulsos /s/",
+            phase = WarmupPhase.BREATH,
+            category = ExerciseCategory.SOVT,
+            style = ExerciseStyle.STACCATO,
+            goal = "Coordinar expansión costal silenciosa y salida regular del aire antes de fonar.",
+            how = "Inhala sin ruido abriendo costillas y suelta 4 pulsos suaves con «s» o «sh».",
+            avoid = "No levantes los hombros ni fuerces el abdomen hacia dentro de golpe.",
+            dirGoal = "Activar flujo aéreo constante en pulso grupal antes del primer sonido.",
+            dirHow = "Marcar inhalación silenciosa de 2 tiempos y 4 pulsos con /s/.",
+            dirAvoid = "Gesto amplio en 4 tiempos marcando cada pulso de aire.",
             events = listOf(
-                ExerciseEvent(listOf(0), 1f, syllable = "MING"),
-                ExerciseEvent(listOf(2), 1f, syllable = "OH"),
-                ExerciseEvent(listOf(4), 1f, syllable = "MING"),
-                ExerciseEvent(listOf(2), 1f, syllable = "OH"),
-                ExerciseEvent(listOf(0), 2f, syllable = "MING")
+                ExerciseEvent(listOf(0), 1f, 0.45f, "s", "s", "/s/", "/s/", scaleDegree = "1"),
+                ExerciseEvent(listOf(0), 1f, 0.45f, "s", "s", "/s/", "/s/", scaleDegree = "2"),
+                ExerciseEvent(listOf(0), 1f, 0.45f, "s", "s", "/s/", "/s/", scaleDegree = "3"),
+                ExerciseEvent(listOf(0), 1f, 0.65f, "shhh", "sh", "/ʃ/", "/ʃ/", scaleDegree = "4")
             ),
-            tailBeats = 2f
+            tailBeats = 2f,
+            scalePatternLabel = "Pulsos 60–80 ppm",
+            defaultBpm = 72,
+            descendFirst = false,
+            dynamicMarking = "Suave (sin tono)",
+            evidenceLevel = EvidenceLevel.B,
+            isGuidedOnly = true,
+            defaultGuidedSeconds = 45
         ),
+        // 2 · Fase 3: Encendido SOVT (trino / hum)
         VocalExercise(
             index = 2,
-            name = "3 · Vocales (uu‑oo‑aa)",
-            category = ExerciseCategory.RESONANCE,
-            style = ExerciseStyle.SUSTAIN,
-            goal = "Unificar el color de todo el coro al pasar de vocal cerrada a abierta.",
-            how = "Canta ligado «uu – oo – aa – oo – uu» manteniendo espacio vertical por dentro.",
-            avoid = "No abras la sonrisa de lado en la «aa».",
-            dirGoal = "Buscar un color de coro homogéneo en todas las cuerdas.",
-            dirHow = "Corregir si la «aa» suena plana o abierta en exceso.",
-            dirAvoid = "Brazos sostenidos indicando línea larga y continua.",
-            events = listOf(
-                ExerciseEvent(listOf(0), 1.5f, syllable = "UU"),
-                ExerciseEvent(listOf(4), 1.5f, syllable = "OO"),
-                ExerciseEvent(listOf(7), 1.5f, syllable = "AA"),
-                ExerciseEvent(listOf(4), 1.5f, syllable = "OO"),
-                ExerciseEvent(listOf(0), 2f, syllable = "UU")
-            ),
-            tailBeats = 2f
-        ),
-        VocalExercise(
-            index = 3,
-            name = "4 · Staccato (ha‑ha)",
-            category = ExerciseCategory.AGILITY,
-            style = ExerciseStyle.STACCATO,
-            goal = "Activar el cierre elástico de las cuerdas y la agilidad del diafragma.",
-            how = "Sílabas cortas y elásticas («ha-ha-ha») dejando entrar aire suave entre notas.",
-            avoid = "No cortes el aire cerrando la garganta con golpes duros.",
-            dirGoal = "Rebote abdominal ligero («ha-ha-ha») como risa silenciosa.",
-            dirHow = "Cuidar que todo el coro ataque y suelte al mismo tiempo.",
-            dirAvoid = "Gesto corto de muñeca marcando cada ataque.",
-            events = listOf(
-                ExerciseEvent(listOf(0), 1f, 0.38f, "HA"),
-                ExerciseEvent(listOf(4), 1f, 0.38f, "HA"),
-                ExerciseEvent(listOf(7), 1f, 0.38f, "HA"),
-                ExerciseEvent(listOf(4), 1f, 0.38f, "HA"),
-                ExerciseEvent(listOf(0), 1f, 0.55f, "HA")
-            ),
-            tailBeats = 3f
-        ),
-        VocalExercise(
-            index = 4,
-            name = "5 · Agilidad (vi‑va)",
-            category = ExerciseCategory.AGILITY,
-            style = ExerciseStyle.LEGATO,
-            goal = "Soltar la mandíbula manteniendo la voz adelantada en la máscara.",
-            how = "Usa la «v» para proyectar adelante en toda la escala: «vi‑va‑vi‑va».",
-            avoid = "No tenses la mandíbula ni subas la barbilla arriba.",
-            dirGoal = "Dicción ágil en la «v» y mandíbula suelta en la «a».",
-            dirHow = "Vigilar que no suban la barbilla al llegar al 5º grado.",
-            dirAvoid = "Pulso claro y ágil hacia el centro de la frase.",
-            events = listOf(
-                ExerciseEvent(listOf(0), 1f, syllable = "VI"),
-                ExerciseEvent(listOf(2), 1f, syllable = "VA"),
-                ExerciseEvent(listOf(4), 1f, syllable = "VI"),
-                ExerciseEvent(listOf(5), 1f, syllable = "VA"),
-                ExerciseEvent(listOf(7), 1f, syllable = "VI"),
-                ExerciseEvent(listOf(5), 1f, syllable = "VA"),
-                ExerciseEvent(listOf(4), 1f, syllable = "VI"),
-                ExerciseEvent(listOf(2), 1f, syllable = "VA"),
-                ExerciseEvent(listOf(0), 2f, syllable = "VI")
-            ),
-            tailBeats = 2f
-        ),
-        VocalExercise(
-            index = 5,
-            name = "6 · Octava suave (/u/)",
-            category = ExerciseCategory.BRIDGE_BLEND,
-            style = ExerciseStyle.LEGATO,
-            goal = "Unir pecho y cabeza sin quiebre brusco al subir la octava.",
-            how = "Aligera el volumen al saltar arriba con «nu» suave hacia arriba.",
-            avoid = "Nunca grites ni arrastres peso de pecho al agudo.",
-            dirGoal = "Pedir al coro aligerar volumen al subir (voz de cabeza / CT).",
-            dirHow = "Atender avisos de Puente; nadie debe gritar arriba.",
-            dirAvoid = "Mano izquierda pidiendo suavidad arriba.",
-            events = listOf(
-                ExerciseEvent(listOf(0), 1f, syllable = "NU"),
-                ExerciseEvent(listOf(4), 1f, syllable = "NU"),
-                ExerciseEvent(listOf(7), 1f, syllable = "NU"),
-                ExerciseEvent(listOf(12), 2f, syllable = "NO"),
-                ExerciseEvent(listOf(7), 1f, syllable = "NU"),
-                ExerciseEvent(listOf(4), 1f, syllable = "NU"),
-                ExerciseEvent(listOf(0), 2f, syllable = "NU")
-            ),
-            tailBeats = 3f
-        ),
-        VocalExercise(
-            index = 6,
-            name = "7 · Empaste coral (1‑3‑5)",
-            category = ExerciseCategory.BRIDGE_BLEND,
-            style = ExerciseStyle.SUSTAIN,
-            goal = "Afinar 3ª mayor y menor dentro de la armonía coral.",
-            how = "Escucha el piano y ajusta lento en 1 → 3ª M → 5ª → 3ª m → 1.",
-            avoid = "No cantes fuerte; funde tu timbre con el acorde.",
-            dirGoal = "Volumen piano (p) para escuchar la afinación justa.",
-            dirHow = "Vigilar afinación de la 3ª Mayor frente a la 3ª menor.",
-            dirAvoid = "Dirección contenida pidiendo escucha activa.",
-            events = listOf(
-                ExerciseEvent(listOf(0), 2f, syllable = "UU"),
-                ExerciseEvent(listOf(4), 2f, syllable = "OO"),
-                ExerciseEvent(listOf(7), 2f, syllable = "AA"),
-                ExerciseEvent(listOf(3), 2f, syllable = "OO"),
-                ExerciseEvent(listOf(0), 2f, syllable = "MM")
-            ),
-            tailBeats = 2f
-        ),
-        VocalExercise(
-            index = 7,
-            name = "8 · Lengua suelta (rrr)",
+            id = "sovt_lip_trill",
+            name = "Encendido SOVT (brrr)",
+            phase = WarmupPhase.SOVT,
             category = ExerciseCategory.SOVT,
             style = ExerciseStyle.LEGATO,
-            goal = "Liberar lengua y mandíbula con vibración semiocluida.",
-            how = "Haz vibrar la punta de la lengua («rrr») contra el paladar.",
-            avoid = "Si te cuesta o tensas el cuello, cambia a «brrr» de labios.",
-            dirGoal = "Pedir vibración ligera de lengua sin empujar garganta.",
-            dirHow = "Vigilar mandíbula relajada al subir.",
-            dirAvoid = "Gesto suave pidiendo ligereza.",
+            goal = "Iniciar la vibración vocal con baja presión usando tracto semiocluido.",
+            how = "Haz trino de labios «brrr» o murmullo suave /m/ descendiendo desde tu zona cómoda.",
+            avoid = "No empujes volumen ni comprimas la garganta; mantén duración breve.",
+            dirGoal = "Encender el coro con trino suave de quinta descendente sin volumen alto.",
+            dirHow = "Empezar en centro cómodo, bajar primero y ofrecer /v/ o /m/ si falta trino.",
+            dirAvoid = "Gesto amplio descendente, indicando dinamismo ligero.",
             events = listOf(
-                ExerciseEvent(listOf(0), 1f, syllable = "RRR"),
-                ExerciseEvent(listOf(4), 1f, syllable = "RRR"),
-                ExerciseEvent(listOf(7), 1f, syllable = "RRR"),
-                ExerciseEvent(listOf(4), 1f, syllable = "RRR"),
-                ExerciseEvent(listOf(0), 2f, syllable = "RRR")
+                ExerciseEvent(listOf(7), 1f, syllable = "brrr", vowel = "u", ipaEs = "[ʙ / m]", scaleDegree = "5"),
+                ExerciseEvent(listOf(5), 1f, syllable = "brrr", vowel = "u", ipaEs = "[ʙ / m]", scaleDegree = "4"),
+                ExerciseEvent(listOf(4), 1f, syllable = "brrr", vowel = "u", ipaEs = "[ʙ / m]", scaleDegree = "3"),
+                ExerciseEvent(listOf(2), 1f, syllable = "brrr", vowel = "u", ipaEs = "[ʙ / m]", scaleDegree = "2"),
+                ExerciseEvent(listOf(0), 2f, syllable = "brrr", vowel = "u", ipaEs = "[ʙ / m]", scaleDegree = "1")
             ),
-            tailBeats = 2f
+            tailBeats = 2f,
+            scalePatternLabel = "5-4-3-2-1",
+            defaultBpm = 88,
+            descendFirst = true,
+            dynamicMarking = "mp",
+            evidenceLevel = EvidenceLevel.A,
+            usesSovtTimer = true
         ),
+        // 3 · Fase 3: SOVT fricativa /v/ o lengua /r/
         VocalExercise(
-            index = 8,
-            name = "9 · Cruce de puente (ng)",
-            category = ExerciseCategory.BRIDGE_BLEND,
+            index = 3,
+            id = "sovt_fricative",
+            name = "Fricativa sonora (/v/ – /z/)",
+            phase = WarmupPhase.SOVT,
+            category = ExerciseCategory.SOVT,
             style = ExerciseStyle.LEGATO,
-            goal = "Cruzar el passaggio suavemente usando resonancia nasal.",
-            how = "Desliza en «ng» hacia la octava y vuelve bajando volumen arriba.",
-            avoid = "No aumentes el volumen en la nota aguda.",
-            dirGoal = "Explicar que el puente se cruza aligerando el aire.",
-            dirHow = "Escuchar transición uniforme sin quiebres bruscos.",
-            dirAvoid = "Gesto ascendente ligero y redondo.",
+            goal = "Estabilizar el flujo de aire mediante fricativa sonora continua.",
+            how = "Mantén una «v» o «z» ligera recorriendo el arpegio suave sin apretar mandíbula.",
+            avoid = "Evita tensar la punta de la lengua o soplar con fuerza excesiva.",
+            dirGoal = "Alternativa SOVT clara para todo el coro en arpegio corto.",
+            dirHow = "Comprobar que la vibración de labios o dientes esté suelta.",
+            dirAvoid = "Mano fluida en arco corto pidiendo continuidad.",
             events = listOf(
-                ExerciseEvent(listOf(0), 1f, syllable = "NG"),
-                ExerciseEvent(listOf(7), 1f, syllable = "NG"),
-                ExerciseEvent(listOf(12), 2f, syllable = "NG"),
-                ExerciseEvent(listOf(7), 1f, syllable = "NG"),
-                ExerciseEvent(listOf(0), 2f, syllable = "NG")
+                ExerciseEvent(listOf(0), 1f, syllable = "vvv", vowel = "v", ipaEs = "[v]", scaleDegree = "1"),
+                ExerciseEvent(listOf(4), 1f, syllable = "vvv", vowel = "v", ipaEs = "[v]", scaleDegree = "3"),
+                ExerciseEvent(listOf(7), 1f, syllable = "vvv", vowel = "v", ipaEs = "[v]", scaleDegree = "5"),
+                ExerciseEvent(listOf(4), 1f, syllable = "vvv", vowel = "v", ipaEs = "[v]", scaleDegree = "3"),
+                ExerciseEvent(listOf(0), 2f, syllable = "zzz", vowel = "z", ipaEs = "[z]", scaleDegree = "1")
             ),
-            tailBeats = 3f
+            tailBeats = 2f,
+            scalePatternLabel = "1-3-5-3-1",
+            defaultBpm = 86,
+            descendFirst = false,
+            dynamicMarking = "mp",
+            evidenceLevel = EvidenceLevel.A,
+            usesSovtTimer = true
         ),
+        // 4 · Fase 4: Inicio del sonido (onset)
         VocalExercise(
-            index = 9,
-            name = "10 · Vocal redonda (ah‑oh)",
+            index = 4,
+            id = "onset_coordinated",
+            name = "Inicio coordinado (m–u / z–a)",
+            phase = WarmupPhase.ONSET,
+            category = ExerciseCategory.SOVT,
+            style = ExerciseStyle.STACCATO,
+            goal = "Lograr un ataque suave apoyando el inicio en consonante sonora antes de la vocal.",
+            how = "Enlaza «m–u», «z–a» o «ng–a» en cinco notas iguales sin golpes secos de garganta.",
+            avoid = "No ataques con golpe duro ni escape de aire aspirado.",
+            dirGoal = "Igualar el inicio simultáneo del coro evitando ataques duros.",
+            dirHow = "Pedir consonante sonora previa a la vocal en pulso de 72–88 ppm.",
+            dirAvoid = "Gesto preciso y blando de muñeca por cada nota.",
+            events = listOf(
+                ExerciseEvent(listOf(0), 1f, 0.72f, "mu", "u", "[m–u]", "[m–u]", scaleDegree = "1"),
+                ExerciseEvent(listOf(0), 1f, 0.72f, "mu", "u", "[m–u]", "[m–u]", scaleDegree = "1"),
+                ExerciseEvent(listOf(0), 1f, 0.72f, "za", "a", "[z–a]", "[z–ɑ]", scaleDegree = "1"),
+                ExerciseEvent(listOf(0), 1f, 0.72f, "za", "a", "[z–a]", "[z–ɑ]", scaleDegree = "1"),
+                ExerciseEvent(listOf(0), 2f, syllable = "nga", vowel = "a", ipaEs = "[ŋ–a]", ipaAnglo = "[ŋ–ɑ]", scaleDegree = "1")
+            ),
+            tailBeats = 2f,
+            scalePatternLabel = "1-1-1-1-1",
+            defaultBpm = 80,
+            descendFirst = false,
+            dynamicMarking = "mp–mf",
+            evidenceLevel = EvidenceLevel.C
+        ),
+        // 5 · Fase 5: Resonancia (/n/, /m/ descendente)
+        VocalExercise(
+            index = 5,
+            id = "resonance_nu",
+            name = "Resonancia frontal (nu / ming-o)",
+            phase = WarmupPhase.RESONANCE,
             category = ExerciseCategory.RESONANCE,
             style = ExerciseStyle.LEGATO,
-            goal = "Redondear la vocal al subir para evitar voz plana o abierta.",
-            how = "Empieza en «ah» y redondea gradualmente a «oh» al subir.",
-            avoid = "No abras la boca horizontalmente en el agudo.",
-            dirGoal = "Color redondo y cubierto al acercarse al puente agudo.",
-            dirHow = "Vigilar especialmente Mezzos y Tenores en el 5º grado.",
-            dirAvoid = "Gesto circular indicando redondez vocal.",
+            goal = "Trasladar la vibración nasal (/m/, /n/, /ŋ/) hacia una vocal clara y sin esfuerzo.",
+            how = "Canta 5-4-3-2-1 sobre «nu» o alterna «ming–o» manteniendo colocación frontal.",
+            avoid = "No dejes caer la vocal hacia atrás al pasar de la nasal a la vocal.",
+            dirGoal = "Conectar consonantes nasales con vocales estables en escala descendente.",
+            dirHow = "Avanzar de semitono en semitono en legato a volumen medio suave.",
+            dirAvoid = "Mano proyectando hacia adelante con línea continua.",
             events = listOf(
-                ExerciseEvent(listOf(0), 1f, syllable = "AH"),
-                ExerciseEvent(listOf(2), 1f, syllable = "AH"),
-                ExerciseEvent(listOf(4), 1f, syllable = "OH"),
-                ExerciseEvent(listOf(5), 1f, syllable = "OH"),
-                ExerciseEvent(listOf(7), 1f, syllable = "OH"),
-                ExerciseEvent(listOf(5), 1f, syllable = "OH"),
-                ExerciseEvent(listOf(4), 1f, syllable = "OH"),
-                ExerciseEvent(listOf(2), 1f, syllable = "AH"),
-                ExerciseEvent(listOf(0), 2f, syllable = "AH")
+                ExerciseEvent(listOf(7), 1f, syllable = "nu", vowel = "u", ipaEs = "[n–u]", scaleDegree = "5"),
+                ExerciseEvent(listOf(5), 1f, syllable = "nu", vowel = "u", ipaEs = "[n–u]", scaleDegree = "4"),
+                ExerciseEvent(listOf(4), 1f, syllable = "no", vowel = "o", ipaEs = "[n–o]", ipaAnglo = "[n–ɔ]", scaleDegree = "3"),
+                ExerciseEvent(listOf(2), 1f, syllable = "no", vowel = "o", ipaEs = "[n–o]", ipaAnglo = "[n–ɔ]", scaleDegree = "2"),
+                ExerciseEvent(listOf(0), 2f, syllable = "ming", vowel = "i", ipaEs = "[miŋ]", scaleDegree = "1")
             ),
-            tailBeats = 2f
+            tailBeats = 2f,
+            scalePatternLabel = "5-4-3-2-1",
+            defaultBpm = 88,
+            descendFirst = true,
+            dynamicMarking = "mf suave",
+            evidenceLevel = EvidenceLevel.B
         ),
+        // 6 · Fase 5: Resonancia vocales redondas
+        VocalExercise(
+            index = 6,
+            id = "resonance_round",
+            name = "Resonancia en /o/ y /u/",
+            phase = WarmupPhase.RESONANCE,
+            category = ExerciseCategory.RESONANCE,
+            style = ExerciseStyle.LEGATO,
+            goal = "Favorecer espacio interno amplio con vocales redondeadas en la zona media.",
+            how = "Enlaza «no – nu» en cinco grados sin apretar labios ni elevar la laringe.",
+            avoid = "No oscurezcas de más ni ensanches la boca horizontalmente.",
+            dirGoal = "Equilibrar el timbre coral sobre vocales altas antes de ampliar rango.",
+            dirHow = "Cuidar que altos y tenores mantengan foco frontal en el 5º grado.",
+            dirAvoid = "Gesto circular indicando espacio suave.",
+            events = listOf(
+                ExerciseEvent(listOf(0), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "1"),
+                ExerciseEvent(listOf(2), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "2"),
+                ExerciseEvent(listOf(4), 1f, syllable = "no", vowel = "o", ipaEs = "[o]", ipaAnglo = "[ɔ]", modVowel = "u", scaleDegree = "3"),
+                ExerciseEvent(listOf(5), 1f, syllable = "no", vowel = "o", ipaEs = "[o]", ipaAnglo = "[ɔ]", modVowel = "u", scaleDegree = "4"),
+                ExerciseEvent(listOf(7), 1f, syllable = "no", vowel = "o", ipaEs = "[o]", ipaAnglo = "[ɔ]", modVowel = "u", scaleDegree = "5"),
+                ExerciseEvent(listOf(5), 1f, syllable = "no", vowel = "o", ipaEs = "[o]", ipaAnglo = "[ɔ]", modVowel = "u", scaleDegree = "4"),
+                ExerciseEvent(listOf(4), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "3"),
+                ExerciseEvent(listOf(2), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "2"),
+                ExerciseEvent(listOf(0), 2f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "1")
+            ),
+            tailBeats = 2f,
+            scalePatternLabel = "1-2-3-4-5-4-3-2-1",
+            defaultBpm = 90,
+            descendFirst = false,
+            dynamicMarking = "mf suave",
+            evidenceLevel = EvidenceLevel.B
+        ),
+        // 7 · Fase 6: Extensión y puente (arpegio 1-3-5-8-5-3-1)
+        VocalExercise(
+            index = 7,
+            id = "extension_octave",
+            name = "Extensión en arpegio (octava)",
+            phase = WarmupPhase.EXTENSION,
+            category = ExerciseCategory.BRIDGE_BLEND,
+            style = ExerciseStyle.LEGATO,
+            goal = "Recorrer el pasaje con suavidad manteniendo la vocal estable en todo el arpegio.",
+            how = "Canta 1-3-5-8-5-3-1 en «nu» sin aumentar volumen al subir hacia la octava.",
+            avoid = "No grites arriba; detente si sientes cansancio o tope incómodo.",
+            dirGoal = "Guiar el cruce del pasaje aligerando peso al subir.",
+            dirHow = "Subir por semitono; atender avisos de zona de pasaje por cuerda.",
+            dirAvoid = "Mano izquierda en descenso suave pidiendo aire ligero arriba.",
+            events = listOf(
+                ExerciseEvent(listOf(0), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "1"),
+                ExerciseEvent(listOf(4), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "3"),
+                ExerciseEvent(listOf(7), 1f, syllable = "no", vowel = "o", ipaEs = "[o]", ipaAnglo = "[ɔ]", modVowel = "u", scaleDegree = "5"),
+                ExerciseEvent(listOf(12), 2f, syllable = "no", vowel = "o", ipaEs = "[o]", ipaAnglo = "[ɔ]", modVowel = "u", scaleDegree = "8"),
+                ExerciseEvent(listOf(7), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "5"),
+                ExerciseEvent(listOf(4), 1f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "3"),
+                ExerciseEvent(listOf(0), 2f, syllable = "nu", vowel = "u", ipaEs = "[u]", modVowel = "u", scaleDegree = "1")
+            ),
+            tailBeats = 3f,
+            scalePatternLabel = "1-3-5-8-5-3-1",
+            defaultBpm = 90,
+            descendFirst = false,
+            dynamicMarking = "mp–mf",
+            evidenceLevel = EvidenceLevel.B,
+            isExtensionPhase = true
+        ),
+        // 8 · Fase 6: Extensión nasal (/ŋ/)
+        VocalExercise(
+            index = 8,
+            id = "extension_ng",
+            name = "Puente suave en /ŋ/ (1‑3‑5‑3‑1)",
+            phase = WarmupPhase.EXTENSION,
+            category = ExerciseCategory.BRIDGE_BLEND,
+            style = ExerciseStyle.LEGATO,
+            goal = "Cruzar el registro medio-agudo usando resonancia nasal continua.",
+            how = "Arpegio 1-3-5-3-1 en «ng» ligero manteniendo la lengua relajada.",
+            avoid = "No empujes con la garganta al llegar al extremo agudo.",
+            dirGoal = "Suavizar el cambio tímbrico entre pecho y voz mixta/cabeza.",
+            dirHow = "Subir paso a paso respetando el tope cómodo de cada sección.",
+            dirAvoid = "Gesto ligero hacia arriba con dedos relajados.",
+            events = listOf(
+                ExerciseEvent(listOf(0), 1f, syllable = "ng", vowel = "ng", ipaEs = "[ŋ]", scaleDegree = "1"),
+                ExerciseEvent(listOf(4), 1f, syllable = "ng", vowel = "ng", ipaEs = "[ŋ]", scaleDegree = "3"),
+                ExerciseEvent(listOf(7), 2f, syllable = "ng", vowel = "ng", ipaEs = "[ŋ]", scaleDegree = "5"),
+                ExerciseEvent(listOf(4), 1f, syllable = "ng", vowel = "ng", ipaEs = "[ŋ]", scaleDegree = "3"),
+                ExerciseEvent(listOf(0), 2f, syllable = "ng", vowel = "ng", ipaEs = "[ŋ]", scaleDegree = "1")
+            ),
+            tailBeats = 2f,
+            scalePatternLabel = "1-3-5-3-1",
+            defaultBpm = 88,
+            descendFirst = false,
+            dynamicMarking = "mp",
+            evidenceLevel = EvidenceLevel.B,
+            isExtensionPhase = true
+        ),
+        // 9 · Fase 7: Agilidad (legato)
+        VocalExercise(
+            index = 9,
+            id = "agility_scale",
+            name = "Agilidad (vi‑va 1‑2‑3‑4‑5)",
+            phase = WarmupPhase.AGILITY,
+            category = ExerciseCategory.AGILITY,
+            style = ExerciseStyle.LEGATO,
+            goal = "Dar movilidad a la voz y soltar la mandíbula sin perder claridad rítmica.",
+            how = "Alterna «vi – va» ágil y ligero en cinco grados entre 80 y 112 ppm.",
+            avoid = "No subas la barbilla ni conviertas el legato en golpes rígidos.",
+            dirGoal = "Precisión rítmica y flexibilidad articular de conjunto.",
+            dirHow = "Mantener pulso ligero sin pesadez en el giro superior.",
+            dirAvoid = "Pulso claro con muñeca suelta marcando el compás.",
+            events = listOf(
+                ExerciseEvent(listOf(0), 1f, syllable = "vi", vowel = "i", ipaEs = "[vi]", scaleDegree = "1"),
+                ExerciseEvent(listOf(2), 1f, syllable = "va", vowel = "a", ipaEs = "[va]", ipaAnglo = "[vɑ]", modVowel = "o", scaleDegree = "2"),
+                ExerciseEvent(listOf(4), 1f, syllable = "vi", vowel = "i", ipaEs = "[vi]", scaleDegree = "3"),
+                ExerciseEvent(listOf(5), 1f, syllable = "va", vowel = "a", ipaEs = "[va]", ipaAnglo = "[vɑ]", modVowel = "o", scaleDegree = "4"),
+                ExerciseEvent(listOf(7), 1f, syllable = "vi", vowel = "i", ipaEs = "[vi]", scaleDegree = "5"),
+                ExerciseEvent(listOf(5), 1f, syllable = "va", vowel = "a", ipaEs = "[va]", ipaAnglo = "[vɑ]", modVowel = "o", scaleDegree = "4"),
+                ExerciseEvent(listOf(4), 1f, syllable = "vi", vowel = "i", ipaEs = "[vi]", scaleDegree = "3"),
+                ExerciseEvent(listOf(2), 1f, syllable = "va", vowel = "a", ipaEs = "[va]", ipaAnglo = "[vɑ]", modVowel = "o", scaleDegree = "2"),
+                ExerciseEvent(listOf(0), 2f, syllable = "vi", vowel = "i", ipaEs = "[vi]", scaleDegree = "1")
+            ),
+            tailBeats = 2f,
+            scalePatternLabel = "1-2-3-4-5-4-3-2-1",
+            defaultBpm = 100,
+            descendFirst = false,
+            dynamicMarking = "mf",
+            evidenceLevel = EvidenceLevel.C
+        ),
+        // 10 · Fase 7: Agilidad (staccato suave)
         VocalExercise(
             index = 10,
-            name = "11 · Regulación de aire",
+            id = "agility_staccato",
+            name = "Staccato suave (ha‑ha)",
+            phase = WarmupPhase.AGILITY,
             category = ExerciseCategory.AGILITY,
-            style = ExerciseStyle.SUSTAIN,
-            goal = "Controlar el flujo constante en notas largas sin desafinar.",
-            how = "Sostén cada nota regulando de suave a medio manteniendo la afinación.",
-            avoid = "No aprietes el abdomen al bajar el volumen.",
-            dirGoal = "Pedir apoyo constante para que no baje la afinación al hacer piano.",
-            dirHow = "Escuchar estabilidad del centro tonal en notas largas.",
-            dirAvoid = "Brazos amplios regulando el aire.",
+            style = ExerciseStyle.STACCATO,
+            goal = "Practicar precisión rítmica y rebote elástico sin presión laríngea.",
+            how = "Sílabas cortas y suaves («ha») dejando entrar aire natural entre frases.",
+            avoid = "No cierres la garganta entre notas ni empujes volumen.",
+            dirGoal = "Coordinar ataques ligeros y sueltos en todo el coro.",
+            dirHow = "Pedir dinámica ligera; el staccato debe sentirse elástico, nunca brusco.",
+            dirAvoid = "Rebotes pequeños con la punta de los dedos.",
             events = listOf(
-                ExerciseEvent(listOf(0), 3f, syllable = "UU"),
-                ExerciseEvent(listOf(4), 3f, syllable = "OO"),
-                ExerciseEvent(listOf(7), 3f, syllable = "UU"),
-                ExerciseEvent(listOf(4), 3f, syllable = "OO"),
-                ExerciseEvent(listOf(0), 4f, syllable = "UU")
+                ExerciseEvent(listOf(0), 1f, 0.38f, "ha", "a", "[ha]", ipaAnglo = "[hɑ]", scaleDegree = "1"),
+                ExerciseEvent(listOf(4), 1f, 0.38f, "ha", "a", "[ha]", ipaAnglo = "[hɑ]", scaleDegree = "3"),
+                ExerciseEvent(listOf(7), 1f, 0.38f, "ha", "a", "[ha]", ipaAnglo = "[hɑ]", scaleDegree = "5"),
+                ExerciseEvent(listOf(4), 1f, 0.38f, "ha", "a", "[ha]", ipaAnglo = "[hɑ]", scaleDegree = "3"),
+                ExerciseEvent(listOf(0), 1f, 0.55f, "ha", "a", "[ha]", ipaAnglo = "[hɑ]", scaleDegree = "1")
             ),
-            tailBeats = 3f
+            tailBeats = 3f,
+            scalePatternLabel = "1-3-5-3-1",
+            defaultBpm = 100,
+            descendFirst = false,
+            dynamicMarking = "mp",
+            evidenceLevel = EvidenceLevel.C
+        ),
+        // 11 · Fase 8: Unificación (5 vocales puras)
+        VocalExercise(
+            index = 11,
+            id = "unification_vowels",
+            name = "Unificación vocal [u i e a o]",
+            phase = WarmupPhase.UNIFICATION,
+            category = ExerciseCategory.BRIDGE_BLEND,
+            style = ExerciseStyle.SUSTAIN,
+            goal = "Unificar la forma de las cinco vocales puras entre todas las cuerdas del coro.",
+            how = "Canta «u – i – e – a – o» en una misma altura o en cinco grados sin ensanchar.",
+            avoid = "No abras demasiado la «a» ni pierdas foco al pasar de «u» a «i».",
+            dirGoal = "Empastar el color vocálico entre cuerdas manteniendo afinación estable.",
+            dirHow = "Pedir transición limpia sin mover en exceso los labios entre «u» e «i».",
+            dirAvoid = "Brazos sostenidos pidiendo homogeneidad tímbrica.",
+            events = listOf(
+                ExerciseEvent(listOf(0), 1.5f, syllable = "u", vowel = "u", ipaEs = "[u]", ipaAnglo = "/u/", scaleDegree = "1"),
+                ExerciseEvent(listOf(2), 1.5f, syllable = "i", vowel = "i", ipaEs = "[i]", ipaAnglo = "/i/", scaleDegree = "2"),
+                ExerciseEvent(listOf(4), 1.5f, syllable = "e", vowel = "e", ipaEs = "[e]", ipaAnglo = "/ɛ/", scaleDegree = "3"),
+                ExerciseEvent(listOf(5), 1.5f, syllable = "a", vowel = "a", ipaEs = "[a]", ipaAnglo = "/ɑ/", modVowel = "o", scaleDegree = "4"),
+                ExerciseEvent(listOf(7), 2.0f, syllable = "o", vowel = "o", ipaEs = "[o]", ipaAnglo = "/ɔ/", modVowel = "u", scaleDegree = "5")
+            ),
+            tailBeats = 2f,
+            scalePatternLabel = "1-2-3-4-5",
+            defaultBpm = 76,
+            descendFirst = false,
+            dynamicMarking = "mp–mf",
+            evidenceLevel = EvidenceLevel.B
+        ),
+        // 12 · Fase 8: Unificación coral en acorde
+        VocalExercise(
+            index = 12,
+            id = "unification_chord",
+            name = "Empaste coral (1‑3‑5)",
+            phase = WarmupPhase.UNIFICATION,
+            category = ExerciseCategory.BRIDGE_BLEND,
+            style = ExerciseStyle.SUSTAIN,
+            goal = "Ajustar la afinación grupal escuchando la tercera mayor y menor dentro del acorde.",
+            how = "Sostén a volumen piano: 1 → 3ª M → 5ª → 3ª m → 1 escuchando al resto del coro.",
+            avoid = "Canta por debajo del volumen del piano para mezclar con la cuerda.",
+            dirGoal = "Afinación y escucha vertical en dinámica piano (p).",
+            dirHow = "Revisar balance de tercera mayor y estabilidad del centro tonal.",
+            dirAvoid = "Gesto contenido indicando escucha entre secciones.",
+            events = listOf(
+                ExerciseEvent(listOf(0), 2f, syllable = "u", vowel = "u", ipaEs = "[u]", ipaAnglo = "/u/", scaleDegree = "1"),
+                ExerciseEvent(listOf(4), 2f, syllable = "o", vowel = "o", ipaEs = "[o]", ipaAnglo = "/ɔ/", scaleDegree = "3"),
+                ExerciseEvent(listOf(7), 2f, syllable = "a", vowel = "a", ipaEs = "[a]", ipaAnglo = "/ɑ/", scaleDegree = "5"),
+                ExerciseEvent(listOf(3), 2f, syllable = "o", vowel = "o", ipaEs = "[o]", ipaAnglo = "/ɔ/", scaleDegree = "♭3"),
+                ExerciseEvent(listOf(0), 2f, syllable = "m", vowel = "m", ipaEs = "[m]", ipaAnglo = "/m/", scaleDegree = "1")
+            ),
+            tailBeats = 2f,
+            scalePatternLabel = "1-3-5-♭3-1",
+            defaultBpm = 74,
+            descendFirst = false,
+            dynamicMarking = "p",
+            evidenceLevel = EvidenceLevel.A
+        ),
+        // 13 · Fase 9: Enfriamiento
+        VocalExercise(
+            index = 13,
+            id = "cooldown_hum",
+            name = "Enfriamiento (hum descendente)",
+            phase = WarmupPhase.COOLDOWN,
+            category = ExerciseCategory.BRIDGE_BLEND,
+            style = ExerciseStyle.LEGATO,
+            goal = "Regresar progresivamente a una emisión tranquila y cercana a la voz hablada.",
+            how = "Desciende suave en tercera o quinta sobre /m/ muy ligero al cerrar el ensayo.",
+            avoid = "No sostengas notas agudas ni cantes fuerte en el cierre.",
+            dirGoal = "Descanso gradual de la voz tras ensayos exigentes.",
+            dirHow = "Tercera o quinta descendente a volumen muy suave.",
+            dirAvoid = "Palma bajando despacio marcando calma.",
+            events = listOf(
+                ExerciseEvent(listOf(7), 1.5f, syllable = "mmm", vowel = "m", ipaEs = "[m]", scaleDegree = "5"),
+                ExerciseEvent(listOf(4), 1.5f, syllable = "mmm", vowel = "m", ipaEs = "[m]", scaleDegree = "3"),
+                ExerciseEvent(listOf(0), 2.5f, syllable = "mmm", vowel = "m", ipaEs = "[m]", scaleDegree = "1")
+            ),
+            tailBeats = 2f,
+            scalePatternLabel = "5-3-1",
+            defaultBpm = 76,
+            descendFirst = true,
+            dynamicMarking = "p",
+            evidenceLevel = EvidenceLevel.B
         )
     )
 
     val routines = listOf(
         VocalRoutine(
-            id = "exp",
-            name = "Calentamiento rápido",
-            accentColor = Color(0xFF5B9BFF),
-            description = "Encendido SOVT, resonancia y agilidad recorriendo zona media, aguda y grave.",
-            tags = listOf("SOVT", "Resonancia", "Agilidad"),
+            id = "cal_10",
+            name = "Calentamiento coral de 10 minutos",
+            accentColor = Color(0xFF8F5400),
+            description = "Secuencia completa de nueve fases: postura, aire, SOVT, inicio, resonancia, puente, agilidad, unificación y cierre.",
+            tags = listOf("9 fases", "~10 min", "Ensayo completo"),
             steps = listOf(
-                RoutineStep(0, 88, 9, SweepDirection.UP_DOWN, "1. Encendido (brrr)"),
-                RoutineStep(1, 92, 9, SweepDirection.UP_DOWN, "2. Resonancia (ming-oh)"),
-                RoutineStep(4, 98, 9, SweepDirection.UP_DOWN, "3. Agilidad (vi-va)")
+                RoutineStep(0, 72, 1, SweepDirection.UP_DOWN, "Cuerpo y alineación", durationSecOverride = 45),
+                RoutineStep(1, 72, 1, SweepDirection.UP_DOWN, "Respiración", durationSecOverride = 45),
+                RoutineStep(2, 88, 5, SweepDirection.UP_DOWN, "Encendido SOVT", durationSecOverride = 90),
+                RoutineStep(4, 80, 3, SweepDirection.UP_DOWN, "Inicio del sonido", durationSecOverride = 60),
+                RoutineStep(5, 88, 5, SweepDirection.UP_DOWN, "Resonancia", durationSecOverride = 90),
+                RoutineStep(7, 90, 5, SweepDirection.UP_DOWN, "Extensión y puente", durationSecOverride = 90),
+                RoutineStep(9, 100, 4, SweepDirection.UP_DOWN, "Agilidad", durationSecOverride = 60),
+                RoutineStep(11, 76, 4, SweepDirection.UP_DOWN, "Unificación", durationSecOverride = 90),
+                RoutineStep(13, 76, 3, SweepDirection.DOWN, "Enfriamiento", durationSecOverride = 30)
+            )
+        ),
+        VocalRoutine(
+            id = "cal_5",
+            name = "Calentamiento breve de 5 minutos",
+            accentColor = Color(0xFF8F5400),
+            description = "Estructura rápida esencial para comenzar un ensayo con poco tiempo.",
+            tags = listOf("5 fases", "~5 min", "Esencial"),
+            steps = listOf(
+                RoutineStep(0, 72, 1, SweepDirection.UP_DOWN, "Cuerpo y alineación", durationSecOverride = 30),
+                RoutineStep(1, 72, 1, SweepDirection.UP_DOWN, "Respiración", durationSecOverride = 30),
+                RoutineStep(2, 88, 4, SweepDirection.UP_DOWN, "Encendido SOVT", durationSecOverride = 60),
+                RoutineStep(5, 88, 4, SweepDirection.UP_DOWN, "Resonancia", durationSecOverride = 60),
+                RoutineStep(11, 76, 3, SweepDirection.UP_DOWN, "Unificación", durationSecOverride = 60)
+            )
+        ),
+        VocalRoutine(
+            id = "exp",
+            name = "Activación rápida SOVT",
+            accentColor = Color(0xFF8F5400),
+            description = "Encendido SOVT, resonancia frontal y agilidad ligera en zona cómoda.",
+            tags = listOf("3 fases", "Zona cómoda"),
+            steps = listOf(
+                RoutineStep(2, 88, 5, SweepDirection.UP_DOWN, "Encendido SOVT"),
+                RoutineStep(5, 90, 5, SweepDirection.UP_DOWN, "Resonancia"),
+                RoutineStep(9, 98, 5, SweepDirection.UP_DOWN, "Agilidad")
             )
         ),
         VocalRoutine(
             id = "con",
-            name = "Ensayo completo / Concierto",
-            accentColor = Color(0xFF3EE0A5),
-            description = "Secuencia coral completa: SOVT, registros, agilidad, puente y empaste SATB.",
-            tags = listOf("Completo", "5 Fases", "Empaste"),
+            name = "Preparación de concierto",
+            accentColor = Color(0xFF8F5400),
+            description = "Recorrido completo con staccato elástico, extensión de pasaje y empaste armónico.",
+            tags = listOf("5 fases", "Empaste"),
             steps = listOf(
-                RoutineStep(0, 86, 9, SweepDirection.UP_DOWN, "1. SOVT descendente"),
-                RoutineStep(2, 88, 9, SweepDirection.UP_DOWN, "2. Unificación vocal"),
-                RoutineStep(3, 104, 9, SweepDirection.UP_DOWN, "3. Staccato diafragma"),
-                RoutineStep(5, 92, 9, SweepDirection.UP_DOWN, "4. Octava suave"),
-                RoutineStep(6, 74, 7, SweepDirection.UP_DOWN, "5. Empaste coral")
+                RoutineStep(2, 86, 5, SweepDirection.UP_DOWN, "Encendido SOVT"),
+                RoutineStep(11, 84, 5, SweepDirection.UP_DOWN, "Unificación vocal"),
+                RoutineStep(10, 102, 5, SweepDirection.UP_DOWN, "Agilidad staccato"),
+                RoutineStep(7, 90, 5, SweepDirection.UP_DOWN, "Extensión y puente"),
+                RoutineStep(12, 74, 4, SweepDirection.UP_DOWN, "Empaste armónico")
             )
         ),
         VocalRoutine(
             id = "car",
-            name = "Camino al ensayo (SOVT)",
-            accentColor = Color(0xFFE87E96),
-            description = "Ejercicios semiocluidos seguros recorriendo todo el registro medio y grave.",
-            tags = listOf("Sin fatiga", "Registro medio"),
+            name = "Camino al ensayo (baja carga)",
+            accentColor = Color(0xFF8F5400),
+            description = "Trabajo semiocluido y vocales altas en rango medio sin sobrecarga.",
+            tags = listOf("SOVT", "Registro medio"),
             steps = listOf(
-                RoutineStep(0, 88, 11, SweepDirection.UP_DOWN, "1. Labios (brrr)"),
-                RoutineStep(1, 90, 11, SweepDirection.UP_DOWN, "2. Resonancia (ming-oh)"),
-                RoutineStep(2, 90, 9, SweepDirection.UP_DOWN, "3. Vocales puras")
+                RoutineStep(2, 86, 6, SweepDirection.UP_DOWN, "Encendido SOVT"),
+                RoutineStep(3, 88, 5, SweepDirection.UP_DOWN, "Fricativa sonora"),
+                RoutineStep(6, 88, 5, SweepDirection.UP_DOWN, "Resonancia en /o/ y /u/")
             )
         ),
         VocalRoutine(
             id = "agi",
-            name = "Agilidad y cruce de puente",
-            accentColor = Color(0xFFF0C06E),
-            description = "Diafragma elástico y transición ligera por el passaggio agudo y grave.",
-            tags = listOf("Staccato", "Passaggio"),
+            name = "Agilidad y cruce de pasaje",
+            accentColor = Color(0xFF8F5400),
+            description = "Movilidad articular y cruce progresivo hacia voz mixta y cabeza.",
+            tags = listOf("Agilidad", "Pasaje"),
             steps = listOf(
-                RoutineStep(3, 110, 11, SweepDirection.UP_DOWN, "1. Staccato ligero"),
-                RoutineStep(4, 106, 9, SweepDirection.UP_DOWN, "2. Escala vi-va"),
-                RoutineStep(5, 96, 9, SweepDirection.UP_DOWN, "3. Octava en /u/")
+                RoutineStep(10, 104, 5, SweepDirection.UP_DOWN, "Staccato suave"),
+                RoutineStep(9, 100, 5, SweepDirection.UP_DOWN, "Escala vi-va"),
+                RoutineStep(7, 90, 5, SweepDirection.UP_DOWN, "Extensión en arpegio")
             )
         )
     )
@@ -709,7 +1006,7 @@ object ChoralCatalog {
         ProfileTarget("Bajo profundo", UserRole.BASS, 0, 39, 49, 64),
         ProfileTarget("Barítono", UserRole.BASS, 0, 43, 53, 67),
         ProfileTarget("Tenor", UserRole.TENOR, 1, 48, 57, 69),
-        ProfileTarget("Contralto verdadera", UserRole.MEZZO, 2, 52, 60, 74),
+        ProfileTarget("Contralto", UserRole.MEZZO, 2, 52, 60, 74),
         ProfileTarget("Mezzosoprano", UserRole.MEZZO, 2, 56, 64, 78),
         ProfileTarget("Soprano", UserRole.SOPRANO, 3, 60, 68, 82)
     )

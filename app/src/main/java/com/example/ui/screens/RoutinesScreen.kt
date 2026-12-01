@@ -1,18 +1,20 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,16 +29,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,9 +51,11 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -56,28 +63,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.local.SessionRecordEntity
 import com.example.model.ChoralCatalog
 import com.example.model.NoteHelper
 import com.example.model.UserRole
 import com.example.model.VocalRoutine
 import com.example.ui.VocalCorUiState
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
-import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.SansFontFamily
+import com.example.ui.theme.SerifFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -95,11 +96,15 @@ fun RoutinesScreen(
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ext = LocalVocalCorColors.current
+    var subTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Rutinas, 1 = Progreso
+
     val preview = uiState.previewRoutine
     if (preview != null) {
         BackHandler(onBack = onClosePreview)
         RoutinePreviewView(
             routine = preview,
+            sovtDurationSec = uiState.sovtDurationSec,
             onBack = onClosePreview,
             onShare = { onShareRoutine(preview) },
             onStart = { onStartRoutine(preview) },
@@ -108,12 +113,9 @@ fun RoutinesScreen(
         return
     }
 
-    val ext = LocalVocalCorColors.current
-    var subTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Rutinas, 1 = Progreso
-
     val roleSummary = when (uiState.role) {
         UserRole.DIRECTOR -> "Vista Director SATB · 4 cuerdas activas"
-        UserRole.SOLO -> "Coralista general · Guía configurable"
+        UserRole.SOLO -> "Corista general · Guía configurable"
         else -> {
             val v = uiState.voices[uiState.role.voiceIndex ?: 1]
             val lo = NoteHelper.noteName(v.loComfort, uiState.noteNotation)
@@ -122,194 +124,265 @@ fun RoutinesScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 660.dp)
-                .testTag("routines_list"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(152.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.img_routines_hero),
-                            contentDescription = stringResource(R.string.cd_routines_banner),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0x380C101B),
-                                            Color(0xDE0F1629)
-                                        )
-                                    )
-                                )
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = ext.champagne.copy(alpha = 0.24f)
-                            ) {
-                                Text(
-                                    text = "PROGRAMA CORAL",
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = "Rutinas y progreso",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = roleSummary,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.90f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        val wideLayout = maxWidth >= 600.dp && subTab == 0
+        var selectedDetailRoutine by remember { mutableStateOf(ChoralCatalog.routines.first()) }
 
-            item {
-                SingleChoiceSegmentedButtonRow(
+        if (wideLayout) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1040.dp)
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LazyColumn(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("routines_mode_segmented")
+                        .weight(1.05f)
+                        .fillMaxHeight()
+                        .testTag("routines_list"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SegmentedButton(
-                        selected = subTab == 0,
-                        onClick = { subTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        modifier = Modifier.testTag("routines_subtab_list")
-                    ) {
-                        Text("Rutinas")
+                    item {
+                        LibraryHeaderBlock(
+                            roleSummary = roleSummary,
+                            subTab = subTab,
+                            sessionCount = uiState.sessionHistory.size,
+                            onSelectSubTab = { subTab = it },
+                            onStartQuick = { onStartRoutine(ChoralCatalog.routines.first()) },
+                            onOpenCustomBuilder = onOpenCustomBuilder,
+                            onOpenImportDialog = onOpenImportDialog
+                        )
                     }
-                    SegmentedButton(
-                        selected = subTab == 1,
-                        onClick = { subTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                        modifier = Modifier.testTag("routines_subtab_history")
-                    ) {
-                        Text("Progreso (${uiState.sessionHistory.size})")
-                    }
-                }
-            }
-
-            if (subTab == 0) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onStartRoutine(ChoralCatalog.routines.first()) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 50.dp)
-                                .testTag("routines_quick_start_button"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Inicio")
+                    if (uiState.customRoutines.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Mis rutinas y compartidas",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ext.accentAmber
+                            )
                         }
-                        OutlinedButton(
-                            onClick = onOpenCustomBuilder,
-                            modifier = Modifier
-                                .heightIn(min = 50.dp)
-                                .testTag("routines_create_custom_button"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Crear")
-                        }
-                        OutlinedButton(
-                            onClick = onOpenImportDialog,
-                            modifier = Modifier
-                                .heightIn(min = 50.dp)
-                                .testTag("routines_import_button"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Código")
+                        itemsIndexed(uiState.customRoutines, key = { _, r -> r.id }) { idx, routine ->
+                            RoutineProgramRow(
+                                programNumber = "P${idx + 1}",
+                                routine = routine,
+                                isCustom = true,
+                                sovtDurationSec = uiState.sovtDurationSec,
+                                selected = selectedDetailRoutine.id == routine.id,
+                                onSelectForWideDetail = { selectedDetailRoutine = routine },
+                                onStart = { onStartRoutine(routine) },
+                                onShare = { onShareRoutine(routine) },
+                                onDelete = { onDeleteCustomRoutine(routine.id) }
+                            )
                         }
                     }
-                }
-
-                if (uiState.customRoutines.isNotEmpty()) {
                     item {
                         Text(
-                            text = "MIS RUTINAS Y COMPARTIDAS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            text = "Programa estándar",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ext.inkSecondary
                         )
                     }
-                    itemsIndexed(uiState.customRoutines, key = { _, r -> r.id }) { idx, routine ->
-                        RoutineProgramCard(
-                            programNumber = "P${idx + 1}",
+                    itemsIndexed(ChoralCatalog.routines, key = { _, r -> r.id }) { idx, routine ->
+                        RoutineProgramRow(
+                            programNumber = "0${idx + 1}",
                             routine = routine,
-                            isCustom = true,
-                            onPreview = { onOpenPreview(routine) },
+                            isCustom = false,
+                            sovtDurationSec = uiState.sovtDurationSec,
+                            selected = selectedDetailRoutine.id == routine.id,
+                            onSelectForWideDetail = { selectedDetailRoutine = routine },
                             onStart = { onStartRoutine(routine) },
                             onShare = { onShareRoutine(routine) },
-                            onDelete = { onDeleteCustomRoutine(routine.id) }
+                            onDelete = null
                         )
                     }
                 }
 
+                // Right detail pane for tablet
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, ext.lineSubtle),
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .fillMaxHeight()
+                ) {
+                    RoutineDetailColumn(
+                        routine = selectedDetailRoutine,
+                        sovtDurationSec = uiState.sovtDurationSec,
+                        onShare = { onShareRoutine(selectedDetailRoutine) },
+                        onStart = { onStartRoutine(selectedDetailRoutine) }
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 660.dp)
+                    .testTag("routines_list"),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 item {
-                    Text(
-                        text = "PROGRAMA ESTÁNDAR",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    LibraryHeaderBlock(
+                        roleSummary = roleSummary,
+                        subTab = subTab,
+                        sessionCount = uiState.sessionHistory.size,
+                        onSelectSubTab = { subTab = it },
+                        onStartQuick = { onStartRoutine(ChoralCatalog.routines.first()) },
+                        onOpenCustomBuilder = onOpenCustomBuilder,
+                        onOpenImportDialog = onOpenImportDialog
                     )
                 }
 
-                itemsIndexed(ChoralCatalog.routines, key = { _, r -> r.id }) { idx, routine ->
-                    RoutineProgramCard(
-                        programNumber = "0${idx + 1}",
-                        routine = routine,
-                        isCustom = false,
-                        onPreview = { onOpenPreview(routine) },
-                        onStart = { onStartRoutine(routine) },
-                        onShare = { onShareRoutine(routine) },
-                        onDelete = null
-                    )
+                if (subTab == 0) {
+                    if (uiState.customRoutines.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Mis rutinas y compartidas",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ext.accentAmber
+                            )
+                        }
+                        itemsIndexed(uiState.customRoutines, key = { _, r -> r.id }) { idx, routine ->
+                            RoutineProgramRow(
+                                programNumber = "P${idx + 1}",
+                                routine = routine,
+                                isCustom = true,
+                                sovtDurationSec = uiState.sovtDurationSec,
+                                selected = false,
+                                onSelectForWideDetail = { onOpenPreview(routine) },
+                                onStart = { onStartRoutine(routine) },
+                                onShare = { onShareRoutine(routine) },
+                                onDelete = { onDeleteCustomRoutine(routine.id) }
+                            )
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "Programa estándar",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ext.inkSecondary
+                        )
+                    }
+
+                    itemsIndexed(ChoralCatalog.routines, key = { _, r -> r.id }) { idx, routine ->
+                        RoutineProgramRow(
+                            programNumber = "0${idx + 1}",
+                            routine = routine,
+                            isCustom = false,
+                            sovtDurationSec = uiState.sovtDurationSec,
+                            selected = false,
+                            onSelectForWideDetail = { onOpenPreview(routine) },
+                            onStart = { onStartRoutine(routine) },
+                            onShare = { onShareRoutine(routine) },
+                            onDelete = null
+                        )
+                    }
+                } else {
+                    item {
+                        ProgressAnalyticsSection(
+                            sessions = uiState.sessionHistory,
+                            onClearHistory = onClearHistory
+                        )
+                    }
                 }
-            } else {
-                item {
-                    ProgressAnalyticsSection(
-                        sessions = uiState.sessionHistory,
-                        onClearHistory = onClearHistory
-                    )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryHeaderBlock(
+    roleSummary: String,
+    subTab: Int,
+    sessionCount: Int,
+    onSelectSubTab: (Int) -> Unit,
+    onStartQuick: () -> Unit,
+    onOpenCustomBuilder: () -> Unit,
+    onOpenImportDialog: () -> Unit
+) {
+    val ext = LocalVocalCorColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Biblioteca",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = roleSummary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ext.inkSecondary
+            )
+        }
+
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("routines_mode_segmented")
+        ) {
+            SegmentedButton(
+                selected = subTab == 0,
+                onClick = { onSelectSubTab(0) },
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+                modifier = Modifier.testTag("routines_subtab_list")
+            ) {
+                Text("Rutinas")
+            }
+            SegmentedButton(
+                selected = subTab == 1,
+                onClick = { onSelectSubTab(1) },
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+                modifier = Modifier.testTag("routines_subtab_history")
+            ) {
+                Text("Progreso ($sessionCount)")
+            }
+        }
+
+        if (subTab == 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onStartQuick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("routines_quick_start_button"),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Inicio rápido")
+                }
+                OutlinedButton(
+                    onClick = onOpenCustomBuilder,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("routines_create_custom_button"),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Crear")
+                }
+                OutlinedButton(
+                    onClick = onOpenImportDialog,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("routines_import_button"),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Código")
                 }
             }
         }
@@ -318,26 +391,29 @@ fun RoutinesScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoutineProgramCard(
+private fun RoutineProgramRow(
     programNumber: String,
     routine: VocalRoutine,
     isCustom: Boolean,
-    onPreview: () -> Unit,
+    sovtDurationSec: Int,
+    selected: Boolean,
+    onSelectForWideDetail: () -> Unit,
     onStart: () -> Unit,
     onShare: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
     val ext = LocalVocalCorColors.current
-    val mins = routine.estimatedMinutes(ChoralCatalog.exercises)
+    val mins = routine.estimatedMinutes(ChoralCatalog.exercises, sovtDurationSec)
+    var expanded by rememberSaveable(routine.id) { mutableStateOf(false) }
 
     Surface(
-        onClick = onPreview,
+        onClick = onSelectForWideDetail,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("routine_card_${routine.id}"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.outlineSubtle)
+        border = BorderStroke(1.dp, if (selected) ext.accentAmber else ext.lineSubtle)
     ) {
         Column(
             modifier = Modifier
@@ -356,16 +432,16 @@ private fun RoutineProgramCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = routine.accentColor.copy(alpha = 0.14f)
+                        shape = RoundedCornerShape(8.dp),
+                        color = ext.surfaceHigh
                     ) {
                         Text(
                             text = programNumber,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = OutfitFontFamily,
+                                fontFamily = SerifFontFamily,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = routine.accentColor,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
@@ -377,8 +453,8 @@ private fun RoutineProgramCard(
                         )
                         Text(
                             text = "${routine.steps.size} fases · ~$mins min" + if (isCustom) " · Guardada" else "",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.inkSecondary
                         )
                     }
                 }
@@ -393,7 +469,7 @@ private fun RoutineProgramCard(
                         Icon(
                             imageVector = Icons.Filled.Share,
                             contentDescription = "Compartir ${routine.name}",
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = ext.inkSecondary
                         )
                     }
                     if (onDelete != null) {
@@ -406,9 +482,30 @@ private fun RoutineProgramCard(
                             Icon(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = "Eliminar rutina ${routine.name}",
-                                tint = ext.stop
+                                tint = ext.outOfTune
                             )
                         }
+                    }
+                }
+            }
+
+            // Thin 9-dot sequence indicator
+            if (routine.steps.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    routine.steps.forEach { st ->
+                        val ex = ChoralCatalog.exercises.getOrNull(st.exerciseIndex)
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (ex?.isGuidedOnly == true) ext.inkSecondary.copy(alpha = 0.45f)
+                                    else ext.accentAmber.copy(alpha = 0.85f)
+                                )
+                        )
                     }
                 }
             }
@@ -417,31 +514,8 @@ private fun RoutineProgramCard(
                 Text(
                     text = routine.description,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ext.inkSecondary
                 )
-            }
-
-            if (routine.steps.isNotEmpty()) {
-                val sequenceSummary = routine.steps.take(3).mapIndexed { i, step ->
-                    val cleaned = step.label.replace(Regex("^\\d+\\.?\\s*"), "").substringBefore("·").trim()
-                    "${i + 1}. $cleaned"
-                }.joinToString(" · ") + if (routine.steps.size > 3) " · +${routine.steps.size - 3}" else ""
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = routine.accentColor.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, routine.accentColor.copy(alpha = 0.22f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = sequenceSummary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
 
             FlowRow(
@@ -451,43 +525,189 @@ private fun RoutineProgramCard(
                 routine.tags.forEach { tag ->
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        color = ext.surfaceHigh.copy(alpha = 0.7f)
                     ) {
                         Text(
                             text = tag,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.inkSecondary
                         )
                     }
                 }
             }
 
+            // Single primary CTA + inline expandable phase list
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onPreview,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(14.dp)
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Ver fases")
+                    Text(if (expanded) "Ocultar fases" else "Ver fases (${routine.steps.size})")
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
+
                 Button(
                     onClick = onStart,
                     modifier = Modifier
-                        .weight(1.25f)
                         .heightIn(min = 48.dp)
                         .testTag("routine_start_${routine.id}"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ext.accentAmber,
+                        contentColor = ext.onAccentAmber
+                    )
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text("Empezar")
                 }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider(color = ext.lineSubtle)
+                    routine.steps.forEachIndexed { idx, step ->
+                        val ex = ChoralCatalog.exercises[step.exerciseIndex]
+                        val durationText = if (ex.isGuidedOnly) {
+                            val sec = step.durationSecOverride ?: if (ex.usesSovtTimer) sovtDurationSec else ex.defaultGuidedSeconds
+                            "$sec s"
+                        } else {
+                            "${step.bpm} ppm · ${step.steps} mod."
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${idx + 1}. ${ex.name}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Text(
+                                text = durationText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.inkSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoutineDetailColumn(
+    routine: VocalRoutine,
+    sovtDurationSec: Int,
+    onShare: () -> Unit,
+    onStart: () -> Unit
+) {
+    val ext = LocalVocalCorColors.current
+    val mins = routine.estimatedMinutes(ChoralCatalog.exercises, sovtDurationSec)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = routine.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${routine.steps.size} fases · ~$mins minutos",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.accentAmber
+                    )
+                }
+                IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Share, contentDescription = "Compartir rutina")
+                }
+            }
+            if (routine.description.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = routine.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ext.inkSecondary
+                )
+            }
+        }
+
+        itemsIndexed(routine.steps) { idx, st ->
+            val ex = ChoralCatalog.exercises[st.exerciseIndex]
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = ext.surfaceHigh.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, ext.lineSubtle)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "${idx + 1}.",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ext.accentAmber
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(ex.name, style = MaterialTheme.typography.titleMedium)
+                        val meta = if (ex.isGuidedOnly) "Fase guiada sin audio · ${ex.phase.label}"
+                        else "${st.bpm} ppm · ${st.steps} modulaciones · ${st.mode.label}"
+                        Text(meta, style = MaterialTheme.typography.labelMedium, color = ext.inkSecondary)
+                        Text(ex.goal, style = MaterialTheme.typography.bodyMedium, color = ext.inkSecondary)
+                    }
+                }
+            }
+        }
+
+        item {
+            Button(
+                onClick = onStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ext.accentAmber,
+                    contentColor = ext.onAccentAmber
+                )
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Empezar rutina ahora", style = MaterialTheme.typography.titleMedium)
             }
         }
     }
@@ -496,13 +716,14 @@ private fun RoutineProgramCard(
 @Composable
 private fun RoutinePreviewView(
     routine: VocalRoutine,
+    sovtDurationSec: Int,
     onBack: () -> Unit,
     onShare: () -> Unit,
     onStart: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalVocalCorColors.current
-    val mins = routine.estimatedMinutes(ChoralCatalog.exercises)
+    val mins = routine.estimatedMinutes(ChoralCatalog.exercises, sovtDurationSec)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -527,18 +748,18 @@ private fun RoutinePreviewView(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("routine_preview_back"),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Rutinas")
+                        Text("Biblioteca")
                     }
                     OutlinedButton(
                         onClick = onShare,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("routine_preview_share"),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -558,18 +779,18 @@ private fun RoutinePreviewView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(16.dp), tint = routine.accentColor)
+                        Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(18.dp), tint = ext.accentAmber)
                         Text(
                             text = "${routine.steps.size} fases · ~$mins minutos",
                             style = MaterialTheme.typography.labelLarge,
-                            color = routine.accentColor
+                            color = ext.accentAmber
                         )
                     }
                     if (routine.description.isNotBlank()) {
                         Text(
                             text = routine.description,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = ext.inkSecondary
                         )
                     }
                 }
@@ -581,7 +802,7 @@ private fun RoutinePreviewView(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, ext.outlineSubtle)
+                    border = BorderStroke(1.dp, ext.lineSubtle)
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -592,29 +813,31 @@ private fun RoutinePreviewView(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(routine.accentColor.copy(alpha = 0.16f)),
+                                .background(ext.accentAmber.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "${idx + 1}",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = routine.accentColor
+                                color = ext.accentAmber
                             )
                         }
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(st.label, style = MaterialTheme.typography.titleMedium)
+                            Text(ex.name, style = MaterialTheme.typography.titleMedium)
+                            val meta = if (ex.isGuidedOnly) "Fase guiada sin audio · ${ex.phase.label}"
+                            else "${st.bpm} ppm · ${st.steps} modulaciones · ${st.mode.label}"
                             Text(
-                                text = "${st.bpm} BPM · ${st.steps} modulaciones · ${st.mode.label}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = meta,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.inkSecondary
                             )
                             Text(
                                 text = ex.goal,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = ext.inkSecondary
                             )
                         }
                     }
@@ -628,7 +851,11 @@ private fun RoutinePreviewView(
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
                         .testTag("routine_preview_start_button"),
-                    shape = RoundedCornerShape(18.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ext.accentAmber,
+                        contentColor = ext.onAccentAmber
+                    )
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -655,21 +882,21 @@ private fun ProgressAnalyticsSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            StatPill(Modifier.weight(1f), "${sessions.size}", "Sesiones", MaterialTheme.colorScheme.primary)
-            StatPill(Modifier.weight(1f), "$totalMinutes min", "Tiempo total", ext.tenor)
+            StatPill(Modifier.weight(1f), "${sessions.size}", "Sesiones", MaterialTheme.colorScheme.onSurface)
+            StatPill(Modifier.weight(1f), "$totalMinutes min", "Tiempo total", ext.accentAmber)
             StatPill(
                 Modifier.weight(1f),
                 avgAcc?.let { "$it%" } ?: "—",
                 "Afinación",
-                ext.ok
+                ext.inTune
             )
         }
 
         if (accList.size >= 2) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, ext.outlineSubtle),
+                border = BorderStroke(1.dp, ext.lineSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -677,13 +904,13 @@ private fun ProgressAnalyticsSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.Timeline, contentDescription = null, tint = ext.ok, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Timeline, contentDescription = null, tint = ext.inTune, modifier = Modifier.size(18.dp))
                         Text("Tendencia de afinación (%)", style = MaterialTheme.typography.titleMedium)
                     }
                     AccuracyLineChart(
                         values = accList.take(16).reversed(),
-                        lineColor = ext.ok,
-                        gridColor = ext.outlineSubtle,
+                        lineColor = ext.inTune,
+                        gridColor = ext.lineSubtle,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(100.dp)
@@ -698,14 +925,16 @@ private fun ProgressAnalyticsSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.History, contentDescription = null, tint = ext.inkSecondary, modifier = Modifier.size(18.dp))
                 Text("Registro de ensayos", style = MaterialTheme.typography.titleMedium)
             }
             if (sessions.isNotEmpty()) {
                 OutlinedButton(
                     onClick = onClearHistory,
-                    modifier = Modifier.testTag("history_clear_button"),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("history_clear_button"),
+                    shape = RoundedCornerShape(8.dp)
                 ) {
                     Text("Borrar")
                 }
@@ -714,9 +943,9 @@ private fun ProgressAnalyticsSection(
 
         if (sessions.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, ext.outlineSubtle),
+                shape = RoundedCornerShape(16.dp),
+                color = ext.surfaceHigh.copy(alpha = 0.5f),
+                border = BorderStroke(1.dp, ext.lineSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -732,7 +961,7 @@ private fun ProgressAnalyticsSection(
                     Text(
                         text = "Cuando practiques un ejercicio o rutina durante al menos 10 segundos, verás aquí tu evolución.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = ext.inkSecondary
                     )
                 }
             }
@@ -741,7 +970,7 @@ private fun ProgressAnalyticsSection(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, ext.outlineSubtle),
+                    border = BorderStroke(1.dp, ext.lineSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -758,21 +987,22 @@ private fun ProgressAnalyticsSection(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${dateFmt.format(Date(rec.timestampMs))} · ${rec.durationSec}s · ${rec.rootNoteName}",
+                                text = "${dateFmt.format(Date(rec.timestampMs))} · ${rec.durationSec} s · ${rec.rootNoteName}",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = ext.inkSecondary
                             )
                         }
                         rec.accuracyPct?.let { pct ->
+                            val badgeColor = if (pct >= 75) ext.inTune else ext.accentAmber
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = (if (pct >= 75) ext.ok else ext.warn).copy(alpha = 0.14f)
+                                shape = RoundedCornerShape(8.dp),
+                                color = badgeColor.copy(alpha = 0.14f)
                             ) {
                                 Text(
                                     text = "$pct%",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = if (pct >= 75) ext.ok else ext.warn
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = badgeColor
                                 )
                             }
                         }
@@ -795,7 +1025,7 @@ private fun StatPill(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.outlineSubtle)
+        border = BorderStroke(1.dp, ext.lineSubtle)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
@@ -805,15 +1035,15 @@ private fun StatPill(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = SansFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
                 color = accent
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium,
+                color = ext.inkSecondary
             )
         }
     }

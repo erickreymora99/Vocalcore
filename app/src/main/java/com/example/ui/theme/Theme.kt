@@ -1,37 +1,57 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.example.model.ThemeMode
+
+object VocalCorSpacing {
+    val grid1: Dp = 8.dp
+    val grid2: Dp = 16.dp
+    val grid3: Dp = 24.dp
+    val grid4: Dp = 32.dp
+    val radiusSmall: Dp = 8.dp
+    val radiusLarge: Dp = 16.dp
+    val minTouchTarget: Dp = 48.dp
+}
+
+val VocalCorShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(16.dp)
+)
 
 data class VocalCorColors(
     val bass: Color,
     val tenor: Color,
     val mezzo: Color,
     val soprano: Color,
+    val accentAmber: Color,
+    val onAccentAmber: Color,
+    val inTune: Color,
+    val outOfTune: Color,
     val ok: Color,
     val warn: Color,
     val stop: Color,
+    val ink: Color,
+    val inkSecondary: Color,
     val muted: Color,
-    val champagne: Color,
+    val surfaceHigh: Color,
+    val lineSubtle: Color,
+    val lineAccessible: Color,
     val outlineSubtle: Color,
     val outlineStrong: Color,
-    val stageBackdrop: Color,
-    val stageElevated: Color,
-    val concertMonitorBg: Color,
-    val concertMonitorElevated: Color,
-    val concertMonitorInk: Color,
-    val concertMonitorMuted: Color,
-    val concertMonitorOutline: Color,
-    val concertMonitorPrimary: Color,
-    val concertMonitorGold: Color,
-    val concertMonitorOk: Color,
     val pianoIvory: Color,
     val pianoIvoryInk: Color,
     val pianoIvoryBorder: Color,
@@ -41,27 +61,25 @@ data class VocalCorColors(
 )
 
 private val LightVocalCorColors = VocalCorColors(
-    bass = BassBlueLight,
-    tenor = TenorTealLight,
-    mezzo = MezzoRoseLight,
-    soprano = SopranoGoldLight,
-    ok = OkGreenLight,
-    warn = WarnAmberLight,
-    stop = StopRedLight,
-    muted = LightMuted,
-    champagne = ChampagneAmberLight,
-    outlineSubtle = LightOutline,
-    outlineStrong = LightOutlineStrong,
-    stageBackdrop = Color(0xFFFCFCF9),
-    stageElevated = Color(0xFFF2EFE8),
-    concertMonitorBg = ConcertMonitorBg,
-    concertMonitorElevated = ConcertMonitorElevated,
-    concertMonitorInk = ConcertMonitorInk,
-    concertMonitorMuted = ConcertMonitorMuted,
-    concertMonitorOutline = ConcertMonitorOutline,
-    concertMonitorPrimary = ConcertMonitorPrimary,
-    concertMonitorGold = ConcertMonitorGold,
-    concertMonitorOk = ConcertMonitorOk,
+    bass = BassLight,
+    tenor = TenorLight,
+    mezzo = AltoLight,
+    soprano = SopranoLight,
+    accentAmber = LightAccentAmber,
+    onAccentAmber = LightOnAccentAmber,
+    inTune = LightInTuneGreen,
+    outOfTune = LightOutOfTuneCoral,
+    ok = LightInTuneGreen,
+    warn = LightAccentAmber,
+    stop = LightOutOfTuneCoral,
+    ink = LightInk,
+    inkSecondary = LightInkSecondary,
+    muted = LightInkSecondary,
+    surfaceHigh = LightSurfaceHigh,
+    lineSubtle = LightLineSubtle,
+    lineAccessible = LightLineAccessible,
+    outlineSubtle = LightLineSubtle,
+    outlineStrong = LightLineAccessible,
     pianoIvory = PianoIvory,
     pianoIvoryInk = PianoIvoryInk,
     pianoIvoryBorder = PianoIvoryBorder,
@@ -71,27 +89,25 @@ private val LightVocalCorColors = VocalCorColors(
 )
 
 private val DarkVocalCorColors = VocalCorColors(
-    bass = BassBlueDark,
-    tenor = TenorTealDark,
-    mezzo = MezzoRoseDark,
-    soprano = SopranoGoldDark,
-    ok = OkGreenDark,
-    warn = WarnAmberDark,
-    stop = StopRedDark,
-    muted = DarkMuted,
-    champagne = ChampagneAmberDark,
-    outlineSubtle = DarkOutline,
-    outlineStrong = DarkOutlineStrong,
-    stageBackdrop = Color(0xFF11141D),
-    stageElevated = Color(0xFF1A1F2C),
-    concertMonitorBg = ConcertMonitorBg,
-    concertMonitorElevated = ConcertMonitorElevated,
-    concertMonitorInk = ConcertMonitorInk,
-    concertMonitorMuted = ConcertMonitorMuted,
-    concertMonitorOutline = ConcertMonitorOutline,
-    concertMonitorPrimary = ConcertMonitorPrimary,
-    concertMonitorGold = ConcertMonitorGold,
-    concertMonitorOk = ConcertMonitorOk,
+    bass = BassDark,
+    tenor = TenorDark,
+    mezzo = AltoDark,
+    soprano = SopranoDark,
+    accentAmber = DarkAccentAmber,
+    onAccentAmber = DarkOnAccentAmber,
+    inTune = DarkInTuneGreen,
+    outOfTune = DarkOutOfTuneCoral,
+    ok = DarkInTuneGreen,
+    warn = DarkAccentAmber,
+    stop = DarkOutOfTuneCoral,
+    ink = DarkInk,
+    inkSecondary = DarkInkSecondary,
+    muted = DarkInkSecondary,
+    surfaceHigh = DarkSurfaceHigh,
+    lineSubtle = DarkLineSubtle,
+    lineAccessible = DarkLineAccessible,
+    outlineSubtle = DarkLineSubtle,
+    outlineStrong = DarkLineAccessible,
     pianoIvory = PianoIvory,
     pianoIvoryInk = PianoIvoryInk,
     pianoIvoryBorder = PianoIvoryBorder,
@@ -103,46 +119,48 @@ private val DarkVocalCorColors = VocalCorColors(
 val LocalVocalCorColors = staticCompositionLocalOf { LightVocalCorColors }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = IndigoPrimaryDark,
-    onPrimary = Color(0xFF071124),
-    primaryContainer = Color(0xFF182A4D),
-    onPrimaryContainer = Color(0xFFDCE9FF),
-    secondary = ChampagneAmberDark,
-    onSecondary = Color(0xFF231604),
-    secondaryContainer = Color(0xFF1A253B),
-    onSecondaryContainer = Color(0xFFE8EFFC),
-    tertiary = TenorTealDark,
+    primary = DarkAccentAmber,
+    onPrimary = DarkOnAccentAmber,
+    primaryContainer = DarkSurfaceHigh,
+    onPrimaryContainer = DarkInk,
+    secondary = DarkInkSecondary,
+    onSecondary = DarkBackground,
+    secondaryContainer = DarkSurfaceHigh,
+    onSecondaryContainer = DarkInk,
+    tertiary = AltoDark,
+    onTertiary = DarkBackground,
     background = DarkBackground,
     onBackground = DarkInk,
     surface = DarkSurface,
     onSurface = DarkInk,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkMuted,
-    outline = DarkOutlineStrong,
-    outlineVariant = DarkOutline,
-    error = StopRedDark,
-    onError = Color(0xFF280505)
+    surfaceVariant = DarkSurfaceHigh,
+    onSurfaceVariant = DarkInkSecondary,
+    outline = DarkLineAccessible,
+    outlineVariant = DarkLineSubtle,
+    error = DarkOutOfTuneCoral,
+    onError = DarkBackground
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = IndigoPrimaryLight,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE7FC),
-    onPrimaryContainer = Color(0xFF13254D),
-    secondary = ChampagneAmberLight,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE6ECF7),
-    onSecondaryContainer = Color(0xFF1A2844),
-    tertiary = TenorTealLight,
+    primary = LightAccentAmber,
+    onPrimary = LightOnAccentAmber,
+    primaryContainer = LightSurfaceHigh,
+    onPrimaryContainer = LightInk,
+    secondary = LightInkSecondary,
+    onSecondary = LightSurface,
+    secondaryContainer = LightSurfaceHigh,
+    onSecondaryContainer = LightInk,
+    tertiary = AltoLight,
+    onTertiary = LightSurface,
     background = LightBackground,
     onBackground = LightInk,
     surface = LightSurface,
     onSurface = LightInk,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = LightMuted,
-    outline = LightOutlineStrong,
-    outlineVariant = LightOutline,
-    error = StopRedLight,
+    surfaceVariant = LightSurfaceHigh,
+    onSurfaceVariant = LightInkSecondary,
+    outline = LightLineAccessible,
+    outlineVariant = LightLineSubtle,
+    error = LightOutOfTuneCoral,
     onError = Color.White
 )
 
@@ -164,6 +182,7 @@ fun VocalCorTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = VocalCorShapes,
             content = content
         )
     }

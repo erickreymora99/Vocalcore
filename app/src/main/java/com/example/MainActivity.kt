@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -21,18 +22,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -52,22 +51,25 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -93,10 +95,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -104,9 +104,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.sin
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -138,10 +135,15 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.screens.TunerScreen
 import com.example.ui.theme.LocalVocalCorColors
-import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.SerifFontFamily
 import com.example.ui.theme.VocalCorTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     private val viewModel: VocalCorViewModel by viewModels()
@@ -153,11 +155,21 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             var showSplash by rememberSaveable { mutableStateOf(true) }
 
-            LaunchedEffect(Unit) {
-                if (showSplash) {
-                    delay(2350L)
+            LaunchedEffect(uiState.settingsLoaded) {
+                if (!showSplash) return@LaunchedEffect
+                if (uiState.settingsLoaded) {
+                    val audioMgr = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    val isRingerNormal = audioMgr?.ringerMode == AudioManager.RINGER_MODE_NORMAL
+                    viewModel.maybeTriggerWelcomeChime(isRingerNormal)
+                    delay(if (uiState.introIsCinematic) 1850L else 300L)
                     showSplash = false
                 }
+            }
+
+            // Safety fallback if settings take longer on slow cold start
+            LaunchedEffect(Unit) {
+                delay(2400L)
+                showSplash = false
             }
 
             VocalCorTheme(themeMode = uiState.themeMode) {
@@ -167,12 +179,19 @@ class MainActivity : ComponentActivity() {
                         viewModel = viewModel,
                         uiState = uiState
                     )
+                    CelebrationOverlay(
+                        trigger = uiState.celebrationTrigger,
+                        message = uiState.celebrationMessage,
+                        onDismiss = viewModel::consumeCelebration
+                    )
                     AnimatedVisibility(
                         visible = showSplash,
-                        enter = fadeIn(tween(150)),
-                        exit = fadeOut(tween(460))
+                        enter = fadeIn(tween(120)),
+                        exit = fadeOut(tween(380, easing = FastOutSlowInEasing)) +
+                            scaleOut(targetScale = 1.03f, animationSpec = tween(380))
                     ) {
                         VocalCorLaunchSplash(
+                            isCinematic = uiState.introIsCinematic,
                             onDismiss = { showSplash = false }
                         )
                     }
@@ -210,27 +229,21 @@ private fun VocalCorAppRoot(
         val purpose = pendingMicPurpose
         pendingMicPurpose = null
         if (purpose != null) {
-            if (granted) {
-                viewModel.onMicPermissionGranted(purpose)
-            } else {
-                viewModel.onMicPermissionDenied(purpose)
-            }
+            if (granted) viewModel.onMicPermissionGranted(purpose)
+            else viewModel.onMicPermissionDenied(purpose)
         }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { /* Service runs regardless; notification is displayed when granted */ }
+    ) { }
 
     val sf2PickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            viewModel.importSoundFont(uri)
-        }
+        if (uri != null) viewModel.importSoundFont(uri)
     }
 
-    // Keep screen awake during active rehearsal, tuner, range test, or lectern mode
     val keepScreenOn = uiState.isPlaying ||
         uiState.tunerMicActive ||
         uiState.tunerDemoActive ||
@@ -238,17 +251,11 @@ private fun VocalCorAppRoot(
         uiState.isLecternMode
 
     DisposableEffect(keepScreenOn) {
-        if (keepScreenOn) {
-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        if (keepScreenOn) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    // Pause audio and mic cleanly when app leaves foreground
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
@@ -259,7 +266,6 @@ private fun VocalCorAppRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Collect toast events into Snackbar
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -267,14 +273,12 @@ private fun VocalCorAppRoot(
         }
     }
 
-    // Collect haptic events
     LaunchedEffect(Unit) {
         viewModel.hapticEvents.collect { ms ->
             performHaptic(context, ms.toLong())
         }
     }
 
-    // Collect notification permission requests (Android 13+) for background media controls
     LaunchedEffect(Unit) {
         viewModel.notificationPermissionRequests.collect {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -282,14 +286,11 @@ private fun VocalCorAppRoot(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED
-                if (!granted) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
+                if (!granted) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }
 
-    // Collect microphone permission requests
     LaunchedEffect(Unit) {
         viewModel.micPermissionRequests.collect { purpose ->
             val granted = ContextCompat.checkSelfPermission(
@@ -309,7 +310,6 @@ private fun VocalCorAppRoot(
         }
     }
 
-    // Return to Studio tab on Back when no modal overlay or sub-flow is capturing Back
     if (uiState.activeTab != AppTab.STUDIO &&
         uiState.previewRoutine == null &&
         !uiState.isLecternMode &&
@@ -327,12 +327,12 @@ private fun VocalCorAppRoot(
         }
     }
 
+    // Strictly 3 top-level destinations; Ajustes lives in TopBar action button
     val destinations = remember {
         listOf(
-            NavDestination(AppTab.STUDIO, "Estudio", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_tab_studio"),
-            NavDestination(AppTab.ROUTINES, "Rutinas", Icons.Filled.PlaylistPlay, Icons.Outlined.PlaylistPlay, "nav_tab_routines"),
-            NavDestination(AppTab.TUNER, "Afinar", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq, "nav_tab_tuner"),
-            NavDestination(AppTab.SETTINGS, "Ajustes", Icons.Filled.Tune, Icons.Outlined.Tune, "nav_tab_settings")
+            NavDestination(AppTab.STUDIO, "Ensayo", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_tab_studio"),
+            NavDestination(AppTab.ROUTINES, "Biblioteca", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_tab_routines"),
+            NavDestination(AppTab.TUNER, "Voz", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq, "nav_tab_tuner")
         )
     }
 
@@ -346,6 +346,7 @@ private fun VocalCorAppRoot(
             onStepPitch = viewModel::stepPitch,
             onTogglePlay = viewModel::togglePlay,
             onPlayOnce = viewModel::playOnce,
+            onGiveReference = { viewModel.giveReferenceNote() },
             onExit = { viewModel.setLecternMode(false) }
         )
     } else {
@@ -360,13 +361,20 @@ private fun VocalCorAppRoot(
                     VocalCorTopBar(
                         uiState = uiState,
                         onRolePillClick = { viewModel.openOnboarding() },
-                        onLogoClick = { viewModel.giveReferenceNote() }
+                        onLogoClick = { viewModel.giveReferenceNote() },
+                        onSettingsClick = {
+                            if (uiState.activeTab == AppTab.SETTINGS) viewModel.selectTab(AppTab.STUDIO)
+                            else viewModel.selectTab(AppTab.SETTINGS)
+                        }
                     )
                 },
                 bottomBar = {
                     if (!useRail) {
                         NavigationBar(
-                            modifier = Modifier.testTag("bottom_navigation_bar")
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .testTag("bottom_navigation_bar")
                         ) {
                             destinations.forEach { dest ->
                                 val selected = uiState.activeTab == dest.tab
@@ -394,6 +402,7 @@ private fun VocalCorAppRoot(
                 ) {
                     if (useRail) {
                         NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .testTag("side_navigation_rail")
@@ -420,9 +429,9 @@ private fun VocalCorAppRoot(
                         AnimatedContent(
                             targetState = uiState.activeTab,
                             transitionSpec = {
-                                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 })
-                                    .togetherWith(fadeOut(tween(170)))
+                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 28 })
+                                    .togetherWith(fadeOut(tween(150)))
                             },
                             label = "tabTransition"
                         ) { targetTab ->
@@ -438,6 +447,8 @@ private fun VocalCorAppRoot(
                                     onTogglePedagogy = viewModel::togglePedagogy,
                                     onSelectTimbre = viewModel::setTimbre,
                                     onToggleBridge = { viewModel.setBridgeEnabled(!uiState.bridgeEnabled) },
+                                    onSetDirectorFocus = viewModel::setDirectorFocus,
+                                    onSelectDirectorSection = viewModel::selectDirectorSection,
                                     onToggleSatbVoice = viewModel::toggleSatbVoice,
                                     onSoloSatbVoice = viewModel::soloSatbVoice,
                                     onStepPitch = viewModel::stepPitch,
@@ -475,11 +486,13 @@ private fun VocalCorAppRoot(
                                     onToggleMic = viewModel::requestToggleTunerMic,
                                     onHearTarget = { viewModel.giveReferenceNote(uiState.tunerTargetMidi) },
                                     onSetListenBeforeMeasure = viewModel::setTunerListenBeforeMeasure,
+                                    onSetShowAfterPhrase = viewModel::setTunerShowAfterPhrase,
                                     onToggleDemo = viewModel::toggleTunerDemo,
                                     onTogglePlaySelfRecording = viewModel::togglePlaySelfRecording,
                                     onStartRangeTest = viewModel::requestRangeTest,
                                     onCaptureRangeStep = viewModel::captureRangeStep,
                                     onCancelRangeTest = viewModel::cancelRangeTest,
+                                    onAdjustPassaggio = viewModel::adjustPassaggioZone,
                                     onPlayEarInterval = viewModel::playEarInterval,
                                     onSubmitEarAnswer = viewModel::submitEarAnswer,
                                     onNextEarQuestion = viewModel::nextEarQuestion,
@@ -499,10 +512,20 @@ private fun VocalCorAppRoot(
                                     onClearSoundFont = viewModel::clearCustomSoundFont,
                                     onSelectA4Hz = viewModel::setA4Hz,
                                     onSetGuideMix = viewModel::setGuideMix,
+                                    onSelectTunerTolerance = viewModel::setTunerToleranceCents,
+                                    onSelectSovtDuration = viewModel::setSovtDurationSec,
+                                    onToggleShowEvidence = viewModel::setShowEvidenceLevel,
+                                    onSelectVowelIpa = viewModel::setVowelIpaPreference,
+                                    onToggleVowelMod = viewModel::setVowelModificationEnabled,
+                                    onAdjustPassaggio = viewModel::adjustPassaggioZone,
                                     onToggleBridge = viewModel::setBridgeEnabled,
                                     onToggleCadence = { enabled -> viewModel.updateToolToggles(cadence = enabled) },
                                     onToggleManualJumpAlert = { enabled -> viewModel.updateToolToggles(manualAlert = enabled) },
                                     onToggleHaptic = { enabled -> viewModel.updateToolToggles(haptic = enabled) },
+                                    onToggleWelcomeChime = viewModel::setWelcomeChimeEnabled,
+                                    onToggleWideStereoChoir = viewModel::setWideStereoChoirEnabled,
+                                    onTogglePortamento = viewModel::setPortamentoEnabled,
+                                    onToggleBreathPulse = viewModel::setBreathPulseAudioEnabled,
                                     onToggleBackgroundPlayback = viewModel::setBackgroundPlaybackEnabled,
                                     onUpdateVoiceBound = viewModel::updateVoiceBound,
                                     onRestoreDefaults = viewModel::restoreDefaultRanges,
@@ -633,7 +656,13 @@ private fun VocalCorAppRoot(
             onOpenControls = { viewModel.setShowControlsSheet(true) },
             onToggleAccompaniment = { viewModel.updateToolToggles(accompaniment = it) },
             onToggleBackgroundPlayback = viewModel::setBackgroundPlaybackEnabled,
-            onOpenLectern = { viewModel.setLecternMode(true) }
+            onOpenLectern = { viewModel.setLecternMode(true) },
+            onOpenChordPad = { viewModel.setShowChordPadSheet(true) },
+            onGiveReference = { viewModel.giveReferenceNote() },
+            onPlayOnce = viewModel::playOnce,
+            onToggleLockPitch = viewModel::toggleLockPitch,
+            onReverseHere = viewModel::reverseHere,
+            onToggleVowelMod = viewModel::setVowelModificationEnabled
         )
     }
 
@@ -669,47 +698,41 @@ private fun VocalCorAppRoot(
 }
 
 @Composable
-private fun VocalCorLaunchSplash(onDismiss: () -> Unit) {
+private fun VocalCorLaunchSplash(
+    isCinematic: Boolean,
+    onDismiss: () -> Unit
+) {
     val ext = LocalVocalCorColors.current
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
+    val progress = remember { Animatable(0f) }
 
-    val logoScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.56f,
-        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessLow),
-        label = "splashLogoScale"
-    )
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(650, easing = FastOutSlowInEasing),
-        label = "splashAlpha"
-    )
-    val inf = rememberInfiniteTransition(label = "splashWaves")
-    val waveClock by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
-        label = "waveClock"
-    )
-    val breathScale by inf.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(tween(1150, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breathLogo"
-    )
+    LaunchedEffect(isCinematic) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = if (isCinematic) 1750 else 280,
+                easing = if (isCinematic) LinearEasing else FastOutSlowInEasing
+            )
+        )
+    }
+
+    val p = progress.value
+    val staveAlpha = if (isCinematic) (p / 0.28f).coerceIn(0f, 1f) else p
+    val logoPop = if (isCinematic) ((p - 0.16f) / 0.24f).coerceIn(0f, 1f) else 1f
+    val vibAmp = if (isCinematic && p >= 0.20f) {
+        val vt = (p - 0.20f) / 0.65f
+        sin(vt * 28f) * exp(-vt * 3.8f) * 3.5f
+    } else 0f
+    val textReveal = if (isCinematic) ((p - 0.44f) / 0.24f).coerceIn(0f, 1f) else p
+    val bgColor = MaterialTheme.colorScheme.background
+    val lineColor = ext.lineAccessible
+    val amber = ext.accentAmber
+    val inTuneColor = ext.inTune
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        ext.concertMonitorElevated,
-                        ext.concertMonitorBg
-                    ),
-                    radius = 1300f
-                )
-            )
+            .background(bgColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -718,103 +741,208 @@ private fun VocalCorLaunchSplash(onDismiss: () -> Unit) {
             .testTag("vocalcor_launch_splash"),
         contentAlignment = Alignment.Center
     ) {
-        // Flowing Acoustic Hall Wave Ribbons Across Backdrop
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val phase = waveClock * (2f * PI.toFloat())
-            for (ribbon in 0..3) {
-                val path = Path()
-                val amp = 18f + ribbon * 12f
-                val baseY = h * (0.44f + ribbon * 0.045f)
-                val freq = 1.7f + ribbon * 0.45f
-                var x = 0f
-                while (x <= w) {
-                    val norm = x / w
-                    val y = baseY + sin(norm * freq * 2f * PI.toFloat() + phase + ribbon * 0.9f) * amp
-                    if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
-                    x += 12f
-                }
-                drawPath(
-                    path = path,
-                    color = if (ribbon % 2 == 0) {
-                        ext.concertMonitorGold.copy(alpha = 0.22f - ribbon * 0.03f)
-                    } else {
-                        ext.concertMonitorPrimary.copy(alpha = 0.24f - ribbon * 0.03f)
-                    },
-                    style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+            val centerY = h * 0.44f
+            val centerX = w * 0.5f
+
+            // Act 1: 5 choral staff lines drawing across the paper
+            val lineSpan = if (isCinematic) staveAlpha else 1f
+            for (g in -2..2) {
+                val ly = centerY + g * 24f
+                val drawLen = w * 0.86f * lineSpan
+                val leftX = centerX - drawLen / 2f
+                drawLine(
+                    color = lineColor.copy(alpha = 0.26f * staveAlpha),
+                    start = Offset(leftX, ly),
+                    end = Offset(leftX + drawLen, ly),
+                    strokeWidth = if (g == 0) 2.0f else 1.3f
                 )
+            }
+
+            // Act 2: Three acoustic concentric waves expanding from the tuning fork
+            if (isCinematic && p >= 0.20f) {
+                for (wIdx in 0..2) {
+                    val waveT = ((p - 0.20f - wIdx * 0.11f) / 0.48f).coerceIn(0f, 1f)
+                    if (waveT > 0f && waveT < 1f) {
+                        val radius = 58f + waveT * 240f
+                        val waveAlpha = (1f - waveT) * (1f - waveT) * 0.42f
+                        drawCircle(
+                            color = amber.copy(alpha = waveAlpha),
+                            radius = radius,
+                            center = Offset(centerX, centerY),
+                            style = Stroke(width = (3.4f - wIdx * 0.8f).coerceAtLeast(1.2f))
+                        )
+                    }
+                }
+            }
+
+            // Act 3: Rising warm gold & sage atmospheric dust motes
+            if (isCinematic && p >= 0.30f) {
+                val moteT = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                for (m in 0 until 14) {
+                    val seedAngle = m * 2.39996f
+                    val spreadX = centerX + cos(seedAngle) * (w * 0.32f) * ((m % 5 + 2) / 6f)
+                    val baseY = centerY + 120f - moteT * (140f + (m % 4) * 55f)
+                    val sway = sin(moteT * PI.toFloat() * 2f + m) * 14f
+                    val mAlpha = sin(moteT * PI.toFloat()).coerceIn(0f, 1f) * 0.45f
+                    drawCircle(
+                        color = if (m % 4 == 0) inTuneColor.copy(alpha = mAlpha) else amber.copy(alpha = mAlpha),
+                        radius = 3.0f + (m % 3) * 1.4f,
+                        center = Offset(spreadX + sway, baseY)
+                    )
+                }
             }
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier
-                .alpha(contentAlpha)
                 .padding(horizontal = 32.dp)
+                .graphicsLayer {
+                    val lift = if (isCinematic && p > 0.84f) ((p - 0.84f) / 0.16f) * -18f else 0f
+                    translationY = lift
+                }
         ) {
-            Box(
-                modifier = Modifier.size(220.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val baseR = size.minDimension * 0.26f
-                    val maxExpand = size.minDimension * 0.25f
-                    listOf(0f, 0.33f, 0.66f).forEachIndexed { idx, offset ->
-                        val p = (waveClock + offset) % 1f
-                        drawCircle(
-                            color = (if (idx % 2 == 0) ext.concertMonitorGold else ext.concertMonitorPrimary)
-                                .copy(alpha = (1f - p) * 0.48f),
-                            radius = baseR + p * maxExpand,
-                            style = Stroke(width = 3.5f)
-                        )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.2.dp, ext.accentAmber.copy(alpha = 0.55f * logoPop)),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .size(104.dp)
+                    .graphicsLayer {
+                        val s = 0.76f + 0.24f * logoPop
+                        scaleX = s
+                        scaleY = s
+                        rotationZ = vibAmp
+                        alpha = logoPop
                     }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(32.dp),
-                    color = ext.concertMonitorElevated,
-                    border = BorderStroke(1.5.dp, ext.concertMonitorGold.copy(alpha = 0.55f)),
-                    shadowElevation = 18.dp,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.img_vocalcor_icon),
+                    contentDescription = stringResource(R.string.cd_tuning_fork_logo),
                     modifier = Modifier
-                        .size(118.dp)
-                        .scale(logoScale * breathScale)
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_vocalcor_icon),
-                        contentDescription = stringResource(R.string.cd_tuning_fork_logo),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(3.dp)
-                            .clip(RoundedCornerShape(29.dp))
-                    )
-                }
+                        .fillMaxSize()
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = textReveal
+                    translationY = (1f - textReveal) * 18f
+                }
             ) {
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = OutfitFontFamily,
-                        fontSize = 38.sp,
-                        fontWeight = FontWeight.ExtraBold
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontFamily = SerifFontFamily,
+                        fontWeight = FontWeight.Bold
                     ),
-                    color = ext.concertMonitorInk
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Director coral · Registros · Afinación",
+                    text = "Partitura de ensayo · SATB · Afinación",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = ext.concertMonitorGold
+                    color = ext.accentAmber
                 )
-                Spacer(Modifier.height(6.dp))
+                if (isCinematic) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Toca para entrar",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.inkSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CelebrationOverlay(
+    trigger: Int,
+    message: String?,
+    onDismiss: () -> Unit
+) {
+    if (trigger <= 0 || message == null) return
+    val ext = LocalVocalCorColors.current
+    val anim = remember(trigger) { Animatable(0f) }
+
+    LaunchedEffect(trigger) {
+        anim.snapTo(0f)
+        anim.animateTo(1f, animationSpec = tween(2200, easing = LinearEasing))
+        onDismiss()
+    }
+
+    val t = anim.value
+    val bannerAlpha = when {
+        t < 0.14f -> t / 0.14f
+        t > 0.80f -> ((1f - t) / 0.20f).coerceIn(0f, 1f)
+        else -> 1f
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.24f
+            for (i in 0 until 24) {
+                val angle = (i / 24.0) * 2.0 * PI + (i % 3) * 0.18
+                val dist = (28f + (i % 5) * 42f) * (0.25f + t * 1.4f)
+                val px = cx + (cos(angle) * dist).toFloat()
+                val py = cy + (sin(angle) * dist * 0.72f + t * t * 165f).toFloat()
+                val pAlpha = ((1f - t) * 1.3f).coerceIn(0f, 1f) * 0.75f
+                val color = when (i % 3) {
+                    0 -> ext.accentAmber
+                    1 -> ext.inTune
+                    else -> ext.soprano
+                }
+                drawCircle(
+                    color = color.copy(alpha = pAlpha),
+                    radius = (4.5f - t * 2f).coerceAtLeast(1.8f),
+                    center = Offset(px, py)
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, ext.accentAmber.copy(alpha = 0.75f)),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(top = 68.dp, start = 20.dp, end = 20.dp)
+                .graphicsLayer {
+                    alpha = bannerAlpha
+                    translationY = (1f - bannerAlpha) * -14f
+                }
+                .testTag("celebration_banner")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = ext.accentAmber,
+                    modifier = Modifier.size(18.dp)
+                )
                 Text(
-                    text = "Toca para entrar",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.concertMonitorMuted.copy(alpha = 0.8f)
+                    text = message,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -825,37 +953,28 @@ private fun VocalCorLaunchSplash(onDismiss: () -> Unit) {
 private fun VocalCorTopBar(
     uiState: VocalCorUiState,
     onRolePillClick: () -> Unit,
-    onLogoClick: () -> Unit
+    onLogoClick: () -> Unit,
+    onSettingsClick: () -> Unit
 ) {
     val ext = LocalVocalCorColors.current
-    val logoLive = uiState.isPlaying || uiState.tunerMicActive || uiState.coachEnabled
-    val inf = rememberInfiniteTransition(label = "topBarLogoPulse")
-    val livePulse by inf.animateFloat(
-        initialValue = 0.98f,
-        targetValue = if (logoLive) 1.14f else 1.03f,
-        animationSpec = infiniteRepeatable(
-            tween(if (logoLive) 720 else 1800, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse
-        ),
-        label = "logoPulse"
-    )
-    val ripplePhase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
-        label = "logoRipple"
+    val soundLevel = maxOf(uiState.studioSoundLevel, uiState.tunerVuLevel)
+    val logoLive = uiState.isPlaying || uiState.tunerMicActive || uiState.coachEnabled || soundLevel > 0.08f
+    val animatedLevel by animateFloatAsState(
+        targetValue = if (logoLive) soundLevel.coerceIn(0.18f, 1f) else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "logoPulseLevel"
     )
     val roleDotColor = when (uiState.role) {
         UserRole.BASS -> ext.bass
         UserRole.TENOR -> ext.tenor
         UserRole.MEZZO -> ext.mezzo
         UserRole.SOPRANO -> ext.soprano
-        UserRole.DIRECTOR -> MaterialTheme.colorScheme.primary
-        UserRole.SOLO -> ext.ok
+        UserRole.DIRECTOR -> ext.accentAmber
+        UserRole.SOLO -> ext.inTune
     }
     val rolePillText = when (uiState.role) {
         UserRole.DIRECTOR -> "Director"
-        UserRole.SOLO -> "Coralista"
+        UserRole.SOLO -> "Corista"
         UserRole.BASS -> "Bajos"
         UserRole.TENOR -> "Tenor"
         UserRole.MEZZO -> "Mezzo"
@@ -863,8 +982,7 @@ private fun VocalCorTopBar(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -872,7 +990,7 @@ private fun VocalCorTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -882,46 +1000,45 @@ private fun VocalCorTopBar(
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onLogoClick),
+                        modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            if (logoLive) {
-                                val r = size.minDimension * (0.36f + ripplePhase * 0.22f)
+                        if (animatedLevel > 0.02f) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val r = (size.minDimension * 0.48f) + animatedLevel * 5f
                                 drawCircle(
-                                    color = ext.concertMonitorGold.copy(alpha = (1f - ripplePhase) * 0.45f),
+                                    color = ext.accentAmber.copy(alpha = 0.25f * animatedLevel),
                                     radius = r,
-                                    style = Stroke(width = 2.5f)
+                                    style = Stroke(width = 2.4f)
                                 )
                             }
                         }
-                        Box(
+                        Surface(
+                            onClick = onLogoClick,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (logoLive) ext.accentAmber.copy(alpha = 0.16f) else ext.surfaceHigh,
+                            border = BorderStroke(1.dp, if (logoLive) ext.accentAmber else ext.lineSubtle),
                             modifier = Modifier
-                                .size(38.dp)
-                                .scale(livePulse)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(
-                                    (if (logoLive) ext.concertMonitorGold else MaterialTheme.colorScheme.primary)
-                                        .copy(alpha = if (logoLive) 0.28f else 0.14f)
-                                )
-                        )
-                        Image(
-                            painter = painterResource(R.drawable.img_vocalcor_icon),
-                            contentDescription = stringResource(R.string.cd_tuning_fork_logo),
-                            modifier = Modifier
-                                .size(34.dp)
-                                .scale(livePulse)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
+                                .size(48.dp)
+                                .scale(1f + animatedLevel * 0.05f)
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.img_vocalcor_icon),
+                                contentDescription = stringResource(R.string.cd_tuning_fork_logo),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                        }
                     }
                     Column {
                         Text(
                             text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = SerifFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         val engineBadge = buildString {
@@ -930,43 +1047,59 @@ private fun VocalCorTopBar(
                         }
                         Text(
                             text = engineBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (uiState.customSoundFontName != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.inkSecondary
                         )
                     }
                 }
 
-                Surface(
-                    onClick = onRolePillClick,
-                    modifier = Modifier.testTag("header_role_pill"),
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    IconButton(
+                        onClick = onSettingsClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("nav_tab_settings")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(roleDotColor)
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "Ajustes",
+                            tint = if (uiState.activeTab == AppTab.SETTINGS) ext.accentAmber else MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            text = rolePillText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    }
+
+                    Surface(
+                        onClick = onRolePillClick,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("header_role_pill"),
+                        shape = RoundedCornerShape(999.dp),
+                        color = ext.surfaceHigh,
+                        border = BorderStroke(1.dp, ext.lineSubtle)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(roleDotColor)
+                            )
+                            Text(
+                                text = rolePillText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
-            HorizontalDivider(color = ext.outlineSubtle)
+            HorizontalDivider(color = ext.lineSubtle)
         }
     }
 }

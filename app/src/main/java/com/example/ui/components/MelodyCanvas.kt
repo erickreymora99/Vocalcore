@@ -1,23 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +26,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,11 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -68,16 +58,14 @@ import com.example.model.NoteNotation
 import com.example.model.TuningSystem
 import com.example.model.VocalExercise
 import com.example.model.VocalRegister
+import com.example.model.VowelIpaPreference
 import com.example.ui.CoachSample
 import com.example.ui.CuePhase
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
-import kotlin.math.PI
+import com.example.ui.theme.NoteHeroStyle
+import com.example.ui.theme.SansFontFamily
+import com.example.ui.theme.SerifFontFamily
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 fun VocalStageCard(
@@ -107,324 +95,225 @@ fun VocalStageCard(
     activeRegister: VocalRegister = VocalRegister.CHEST_MID,
     bridgeEnabled: Boolean = false,
     onToggleBridge: (() -> Unit)? = null,
-    topRightContent: (@Composable () -> Unit)? = null
+    topRightContent: (@Composable () -> Unit)? = null,
+    ipaPreference: VowelIpaPreference = VowelIpaPreference.PURE_ES,
+    allowVowelMod: Boolean = false,
+    guidedRemainingSec: Int = 0,
+    guidedTotalSec: Int = 0
 ) {
     val ext = LocalVocalCorColors.current
-    val registerTint = when (activeRegister) {
-        VocalRegister.CHEST_LOW -> ext.concertMonitorOk
-        VocalRegister.CHEST_MID -> ext.concertMonitorPrimary
-        VocalRegister.MIXED -> ext.bass
-        VocalRegister.PASSAGGIO -> ext.concertMonitorGold
-        VocalRegister.HEAD -> ext.mezzo
-        VocalRegister.OUT_OF_RANGE -> ext.stop
-    }
-    val haloColor by animateColorAsState(
-        targetValue = when (cuePhase) {
-            CuePhase.BREATH -> ext.concertMonitorGold
-            CuePhase.SING -> ext.concertMonitorPrimary
-            CuePhase.LISTEN -> ext.concertMonitorOk
-            CuePhase.IDLE -> registerTint
-        },
-        animationSpec = tween(260),
-        label = "stageHaloColor"
-    )
-    val haloScale by animateFloatAsState(
-        targetValue = when (cuePhase) {
-            CuePhase.BREATH -> 1.12f
-            CuePhase.SING, CuePhase.LISTEN -> 1.07f
-            CuePhase.IDLE -> 1.0f
-        },
-        animationSpec = tween(260),
-        label = "stageHaloScale"
+    val isSounding = isPlaying || cuePhase == CuePhase.SING || cuePhase == CuePhase.LISTEN
+    val noteDisplayColor by animateColorAsState(
+        targetValue = if (isSounding && !exercise.isGuidedOnly) ext.accentAmber else MaterialTheme.colorScheme.onBackground,
+        animationSpec = tween(220),
+        label = "heroNoteColor"
     )
 
-    val stageInf = rememberInfiniteTransition(label = "stageHarmonicMotion")
-    val pulsePhase by stageInf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isPlaying || cuePhase != CuePhase.IDLE) 1400 else 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseWavePhase"
-    )
-    val wavePhase by stageInf.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isPlaying || cuePhase != CuePhase.IDLE) 2600 else 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "stageWavePhase"
-    )
-    val breathOsc by stageInf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "stageEqOsc"
-    )
+    val currentEvent = if (animActive && currentBeat >= 0f) {
+        var acc = 0f
+        exercise.events.firstOrNull { ev ->
+            val hit = currentBeat >= acc && currentBeat < acc + ev.beats
+            acc += ev.beats
+            hit
+        } ?: exercise.events.firstOrNull()
+    } else {
+        exercise.events.firstOrNull { it.syllable == activeSyllable } ?: exercise.events.firstOrNull()
+    }
+
+    val abovePassaggio = activeRegister == VocalRegister.PASSAGGIO || activeRegister == VocalRegister.HEAD
+    val vowelDisplay = currentEvent?.displayVowel(allowVowelMod, abovePassaggio) ?: activeSyllable
+    val ipaDisplay = currentEvent?.displayIpa(ipaPreference).orEmpty()
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("vocal_stage_card"),
-        shape = RoundedCornerShape(24.dp),
-        color = ext.concertMonitorBg,
-        border = BorderStroke(1.dp, haloColor.copy(alpha = if (isPlaying) 0.42f else 0.22f)),
-        tonalElevation = 6.dp
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.lineSubtle)
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Animated Concert Hall Ambient Aurora & Acoustic Wave Ribbons
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            haloColor.copy(alpha = if (cuePhase == CuePhase.IDLE) 0.16f else 0.28f),
-                            ext.concertMonitorBg
-                        ),
-                        center = Offset(w * 0.28f, h * 0.26f),
-                        radius = w * 0.95f
-                    )
-                )
-
-                val waveAmpBase = if (isPlaying || cuePhase != CuePhase.IDLE) 11f else 5.5f
-                for (layer in 0..1) {
-                    val path = Path()
-                    val baseY = h * (0.28f + layer * 0.09f)
-                    val amp = waveAmpBase * (1f + layer * 0.35f)
-                    val freq = if (layer == 0) 2.2f else 3.1f
-                    var x = 0f
-                    while (x <= w) {
-                        val norm = x / w
-                        val y = baseY + sin(norm * freq * 2f * PI.toFloat() + wavePhase + layer * 1.3f) * amp
-                        if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
-                        x += 10f
-                    }
-                    drawPath(
-                        path = path,
-                        color = (if (layer == 0) haloColor else ext.concertMonitorGold)
-                            .copy(alpha = if (isPlaying) 0.20f else 0.09f),
-                        style = Stroke(width = 2.2f, cap = StrokeCap.Round)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
+            // Fila superior: Tonalidad + Registro/+Puente + Timbre
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Top Meta Row: Tonal Root Pill + Register/Bridge Chip + Timbre Selector
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    if (!exercise.isGuidedOnly) {
                         Surface(
                             onClick = onRootNoteClick,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("stage_root_picker_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = ext.concertMonitorPrimary.copy(alpha = 0.20f),
-                            border = BorderStroke(1.dp, ext.concertMonitorPrimary.copy(alpha = 0.55f))
+                            shape = RoundedCornerShape(8.dp),
+                            color = ext.surfaceHigh,
+                            border = BorderStroke(1.dp, ext.lineSubtle)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = NoteHelper.noteName(rootMidi + shift, notation),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = SerifFontFamily,
+                                        fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = ext.concertMonitorInk
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Icon(
                                     imageVector = Icons.Filled.Tune,
                                     contentDescription = "Elegir tonalidad inicial",
-                                    tint = ext.concertMonitorPrimary,
-                                    modifier = Modifier.size(15.dp)
+                                    tint = ext.inkSecondary,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                            }
-                        }
-
-                        if (onToggleBridge != null) {
-                            Surface(
-                                onClick = onToggleBridge,
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (bridgeEnabled) ext.concertMonitorGold.copy(alpha = 0.20f) else ext.concertMonitorElevated.copy(alpha = 0.85f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (bridgeEnabled) ext.concertMonitorGold.copy(alpha = 0.65f) else ext.concertMonitorOutline
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("stage_bridge_toggle_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(if (bridgeEnabled) ext.concertMonitorGold else registerTint)
-                                    )
-                                    Text(
-                                        text = if (bridgeEnabled) "+ Puente" else activeRegister.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (bridgeEnabled) ext.concertMonitorGold else ext.concertMonitorInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
                     }
 
-                    if (topRightContent != null) {
-                        topRightContent()
-                    } else {
-                        val tuningShort = if (tuningSystem == TuningSystem.JUST) " · Justa" else ""
+                    if (onToggleBridge != null && !exercise.isGuidedOnly) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = ext.concertMonitorElevated,
-                            border = BorderStroke(1.dp, ext.concertMonitorOutline)
+                            onClick = onToggleBridge,
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (bridgeEnabled) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh,
+                            border = BorderStroke(
+                                1.dp,
+                                if (bridgeEnabled) ext.accentAmber else ext.lineSubtle
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("stage_bridge_toggle_button")
                         ) {
-                            Text(
-                                text = "$bpm BPM · ${exercise.style.label}$tuningShort",
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                color = ext.concertMonitorMuted
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (bridgeEnabled) "+ Puente" else activeRegister.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (bridgeEnabled) ext.accentAmber else ext.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
 
-                // Central Resonance Halo with Radial Equalizer Petals + Live Cue Headline
+                if (topRightContent != null) {
+                    topRightContent()
+                } else {
+                    val tuningShort = if (tuningSystem == TuningSystem.JUST) " · Justa" else ""
+                    Text(
+                        text = "$bpm ppm · ${exercise.style.label}$tuningShort",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.inkSecondary
+                    )
+                }
+            }
+
+            if (exercise.isGuidedOnly) {
+                // Fases 1 y 2: vista guiada limpia sin tono cantado
+                GuidedPhaseCardContent(
+                    exercise = exercise,
+                    cueText = cueText,
+                    activeSyllable = activeSyllable,
+                    beatDotsActive = beatDotsActive,
+                    isPlaying = isPlaying,
+                    remainingSec = guidedRemainingSec,
+                    totalSec = guidedTotalSec
+                )
+            } else {
+                // Centro protagonista de partitura: Nota 64.sp Serif Bold + Vocal grande + AFI + Subtítulo
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
-                        modifier = Modifier.size(74.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            val eqActive = isPlaying || cuePhase != CuePhase.IDLE
-                            val tickCount = 24
-                            val innerR = size.minDimension * 0.36f
-                            for (i in 0 until tickCount) {
-                                val angle = (i.toFloat() / tickCount) * 2f * PI.toFloat()
-                                val barAmp = if (eqActive) {
-                                    4f + 6.5f * abs(sin(wavePhase * 1.4f + i * 0.65f + breathOsc))
-                                } else {
-                                    2.5f + 1.5f * abs(sin(wavePhase + i * 0.5f))
-                                }
-                                val sx = cx + cos(angle) * innerR
-                                val sy = cy + sin(angle) * innerR
-                                val ex = cx + cos(angle) * (innerR + barAmp)
-                                val ey = cy + sin(angle) * (innerR + barAmp)
-                                drawLine(
-                                    color = haloColor.copy(alpha = if (eqActive) 0.72f else 0.32f),
-                                    start = Offset(sx, sy),
-                                    end = Offset(ex, ey),
-                                    strokeWidth = 2.4f,
-                                    cap = StrokeCap.Round
-                                )
-                            }
-                            if (eqActive) {
-                                drawCircle(
-                                    color = haloColor.copy(alpha = (1f - pulsePhase) * 0.45f),
-                                    radius = size.minDimension * (0.34f + pulsePhase * 0.16f),
-                                    style = Stroke(width = 2.2f)
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .scale(haloScale)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.radialGradient(
-                                        colors = listOf(
-                                            haloColor.copy(alpha = 0.36f),
-                                            haloColor.copy(alpha = 0.14f)
-                                        )
-                                    )
-                                )
-                                .border(2.dp, haloColor, CircleShape)
-                        )
-                        Text(
-                            text = activeSyllable.take(4),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = if (cuePhase == CuePhase.IDLE) ext.concertMonitorInk else haloColor
-                            )
-                        )
-                    }
-
                     Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = cueText,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = ext.concertMonitorInk
+                            text = NoteHelper.noteName(rootMidi + shift, notation),
+                            style = NoteHeroStyle,
+                            color = noteDisplayColor,
+                            maxLines = 1
                         )
                         val tuningShort = if (tuningSystem == TuningSystem.JUST) " · Justa" else ""
+                        Text(
+                            text = "$bpm ppm · ${exercise.style.label} · ${exercise.dynamicMarking}$tuningShort",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "«$activeSyllable» · ${activeRegister.label}$tuningShort",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (cuePhase == CuePhase.IDLE) ext.concertMonitorMuted else haloColor.copy(alpha = 0.92f)
+                                text = cueText,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isSounding) ext.accentAmber else MaterialTheme.colorScheme.onSurface
                             )
                             if (beatDotsActive >= 0) {
-                                Spacer(Modifier.width(2.dp))
                                 repeat(2) { idx ->
-                                    val active = idx <= beatDotsActive
                                     Box(
                                         modifier = Modifier
                                             .size(8.dp)
                                             .clip(CircleShape)
-                                            .background(if (active) ext.concertMonitorGold else ext.concertMonitorOutline)
+                                            .background(if (idx <= beatDotsActive) ext.accentAmber else ext.lineSubtle)
                                     )
                                 }
                             }
                         }
                     }
+
+                    // Vocal grande + AFI discreto
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSounding) ext.accentAmber.copy(alpha = 0.12f) else ext.surfaceHigh,
+                        border = BorderStroke(1.dp, if (isSounding) ext.accentAmber else ext.lineSubtle)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = vowelDisplay,
+                                style = TextStyle(
+                                    fontFamily = SerifFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 34.sp,
+                                    lineHeight = 38.sp
+                                ),
+                                color = if (isSounding) ext.accentAmber else MaterialTheme.colorScheme.onSurface
+                            )
+                            if (ipaDisplay.isNotEmpty()) {
+                                Text(
+                                    text = ipaDisplay,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.inkSecondary
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Live Vocal Compass / Warm-Up Arch Indicator
+                // Brújula de recorrido vocal (sin tipografía monoespaciada)
                 VocalCompassBar(
                     rootMidi = rootMidi,
                     shift = shift,
@@ -437,11 +326,11 @@ fun VocalStageCard(
                     notation = notation
                 )
 
-                // 5-Line Dark Acoustic Stave Canvas with Traveling Luminous Comet
+                // Contorno melódico sobre pentagrama limpio de 5 líneas
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ext.concertMonitorElevated.copy(alpha = 0.78f),
-                    border = BorderStroke(1.dp, ext.concertMonitorOutline),
+                    shape = RoundedCornerShape(8.dp),
+                    color = ext.surfaceHigh.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, ext.lineSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     MelodyCanvasContent(
@@ -454,14 +343,92 @@ fun VocalStageCard(
                         inSing = inSing,
                         prepProgress = prepProgress,
                         coachSamples = coachSamples,
+                        isPlaying = isPlaying,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(144.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .heightIn(min = 160.dp)
+                            .height(172.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                             .testTag("melody_canvas")
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GuidedPhaseCardContent(
+    exercise: VocalExercise,
+    cueText: String,
+    activeSyllable: String,
+    beatDotsActive: Int,
+    isPlaying: Boolean,
+    remainingSec: Int,
+    totalSec: Int
+) {
+    val ext = LocalVocalCorColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = if (isPlaying && remainingSec > 0) "${remainingSec} s" else "${exercise.defaultGuidedSeconds} s",
+            style = NoteHeroStyle,
+            color = if (isPlaying) ext.accentAmber else MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = cueText,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = exercise.how,
+            style = MaterialTheme.typography.bodyLarge,
+            color = ext.inkSecondary
+        )
+
+        if (exercise.id == "breath_flow") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("1 /s/", "2 /s/", "3 /s/", "4 /sh/").forEachIndexed { idx, lbl ->
+                    val active = beatDotsActive == idx
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (active) ext.accentAmber else ext.surfaceHigh,
+                        border = BorderStroke(1.dp, if (active) ext.accentAmber else ext.lineSubtle)
+                    ) {
+                        Text(
+                            text = lbl,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) ext.onAccentAmber else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "Sílaba activa: $activeSyllable",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ext.inkSecondary
+            )
+        }
+
+        if (isPlaying && totalSec > 0) {
+            LinearProgressIndicator(
+                progress = { ((totalSec - remainingSec).toFloat() / totalSec.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+                color = ext.accentAmber,
+                trackColor = ext.lineSubtle
+            )
         }
     }
 }
@@ -484,21 +451,13 @@ private fun VocalCompassBar(
     val progress = ((rootMidi - safeMin).toFloat() / (safeMax - safeMin).toFloat()).coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(260),
+        animationSpec = tween(240),
         label = "compassProgress"
     )
-    val dirColor by animateColorAsState(
-        targetValue = when {
-            lockPitch -> ext.concertMonitorGold
-            currentDirection < 0 -> ext.concertMonitorOk
-            else -> ext.concertMonitorPrimary
-        },
-        animationSpec = tween(220),
-        label = "compassDirColor"
-    )
+    val indicatorColor = if (isPlaying) ext.accentAmber else MaterialTheme.colorScheme.onSurface
     val dirLabel = when {
         lockPitch -> "Tono fijo"
-        currentDirection < 0 -> if (hasReversedDown) "Bajando a graves" else "Descenso"
+        currentDirection < 0 -> if (hasReversedDown) "Descendiendo a graves" else "Descenso"
         isPlaying -> "Subiendo"
         else -> "Sube y baja"
     }
@@ -506,10 +465,10 @@ private fun VocalCompassBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(ext.concertMonitorElevated.copy(alpha = 0.58f))
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(ext.surfaceHigh.copy(alpha = 0.7f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -518,8 +477,8 @@ private fun VocalCompassBar(
         ) {
             Text(
                 text = "Grave ${NoteHelper.noteName(safeMin + shift, notation)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                color = ext.concertMonitorMuted
+                style = MaterialTheme.typography.labelMedium,
+                color = ext.inkSecondary
             )
 
             Row(
@@ -533,20 +492,20 @@ private fun VocalCompassBar(
                         else -> Icons.Filled.ArrowUpward
                     },
                     contentDescription = null,
-                    tint = dirColor,
-                    modifier = Modifier.size(12.dp)
+                    tint = indicatorColor,
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = dirLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = dirColor
+                    style = MaterialTheme.typography.labelMedium,
+                    color = indicatorColor
                 )
             }
 
             Text(
                 text = "Agudo ${NoteHelper.noteName(safeMax + shift, notation)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                color = ext.concertMonitorMuted
+                style = MaterialTheme.typography.labelMedium,
+                color = ext.inkSecondary
             )
         }
 
@@ -557,30 +516,23 @@ private fun VocalCompassBar(
         ) {
             val midY = size.height / 2f
             drawLine(
-                color = ext.concertMonitorOutline,
+                color = ext.lineSubtle,
                 start = Offset(4f, midY),
                 end = Offset(size.width - 4f, midY),
-                strokeWidth = 4f,
+                strokeWidth = 3.5f,
                 cap = StrokeCap.Round
             )
             val thumbX = 6f + (size.width - 12f) * animatedProgress
             drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(ext.concertMonitorOk.copy(alpha = 0.72f), dirColor)
-                ),
+                color = indicatorColor.copy(alpha = 0.72f),
                 start = Offset(4f, midY),
                 end = Offset(thumbX, midY),
-                strokeWidth = 4.8f,
+                strokeWidth = 4f,
                 cap = StrokeCap.Round
             )
             drawCircle(
-                color = dirColor.copy(alpha = 0.34f),
-                radius = 8f,
-                center = Offset(thumbX, midY)
-            )
-            drawCircle(
-                color = dirColor,
-                radius = 4.6f,
+                color = indicatorColor,
+                radius = 5f,
                 center = Offset(thumbX, midY)
             )
         }
@@ -598,21 +550,21 @@ fun MelodyCanvasContent(
     inSing: Boolean,
     prepProgress: Float,
     coachSamples: List<CoachSample>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false
 ) {
     val ext = LocalVocalCorColors.current
-    val primary = ext.concertMonitorPrimary
-    val secondary = ext.concertMonitorGold
-    val okColor = ext.concertMonitorOk
-    val staveLineColor = ext.concertMonitorOutline
-    val labelColor = ext.concertMonitorMuted
+    val inkPrimary = MaterialTheme.colorScheme.onSurface
+    val inkMuted = ext.inkSecondary
+    val staveLineColor = ext.lineSubtle
+    val activeAccent = ext.accentAmber
     val textMeasurer = rememberTextMeasurer()
 
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val topPad = 36f
-        val bottomPad = 24f
+        val topPad = 32f
+        val bottomPad = 26f
         val drawH = (h - topPad - bottomPad).coerceAtLeast(24f)
 
         val minOff = exercise.minOffset
@@ -625,29 +577,29 @@ fun MelodyCanvasContent(
             return topPad + drawH * (1f - norm)
         }
 
-        // Crisp architectural 5-line stave on dark monitor
+        // Cinco líneas finas de pentagrama limpio (sin rellenos neón)
         for (g in 0..4) {
             val gy = topPad + drawH * (g / 4f)
             drawLine(
-                color = staveLineColor.copy(alpha = if (g % 2 == 0) 0.85f else 0.40f),
+                color = staveLineColor.copy(alpha = if (g % 2 == 0) 0.9f else 0.45f),
                 start = Offset(0f, gy),
                 end = Offset(w, gy),
-                strokeWidth = 1.25f,
+                strokeWidth = 1.2f,
                 pathEffect = if (g % 2 == 1) PathEffect.dashPathEffect(floatArrayOf(6f, 8f)) else null
             )
         }
 
         if (animActive && currentBeat < 0f) {
             drawRoundRect(
-                color = ext.concertMonitorElevated,
+                color = ext.lineSubtle,
                 topLeft = Offset(0f, h - 5f),
-                size = Size(w, 4.5f),
+                size = Size(w, 4f),
                 cornerRadius = CornerRadius(3f, 3f)
             )
             drawRoundRect(
-                color = secondary,
+                color = activeAccent,
                 topLeft = Offset(0f, h - 5f),
-                size = Size(w * prepProgress.coerceIn(0f, 1f), 4.5f),
+                size = Size(w * prepProgress.coerceIn(0f, 1f), 4f),
                 cornerRadius = CornerRadius(3f, 3f)
             )
         }
@@ -678,17 +630,17 @@ fun MelodyCanvasContent(
             pts.forEach { p ->
                 val active = animActive && currentBeat >= p.startBeat && currentBeat < p.endBeat
                 val past = animActive && currentBeat >= p.endBeat
-                val r = if (active) 11f else 7.5f
+                val r = if (active) 10.5f else 7f
                 val c = when {
-                    active -> secondary
-                    past -> primary
-                    else -> primary.copy(alpha = 0.65f)
+                    active -> activeAccent
+                    past -> inkPrimary
+                    else -> inkPrimary.copy(alpha = 0.55f)
                 }
                 if (active) {
-                    drawCircle(color = secondary.copy(alpha = 0.30f), radius = 22f, center = Offset(p.xMid, p.y))
+                    drawCircle(color = activeAccent.copy(alpha = 0.24f), radius = 19f, center = Offset(p.xMid, p.y))
                 }
                 drawCircle(color = c, radius = r, center = Offset(p.xMid, p.y))
-                drawSyllable(textMeasurer, p.syllable, p.xMid, h - 18f, active, ext.concertMonitorInk, labelColor)
+                drawSyllable(textMeasurer, p.syllable, p.xMid, h - 20f, active, activeAccent, inkMuted)
             }
         } else {
             val fullPath = Path()
@@ -705,91 +657,57 @@ fun MelodyCanvasContent(
                 }
             }
 
-            val fillPath = Path().apply {
-                addPath(fullPath)
-                lineTo(w - 4f, topPad + drawH)
-                lineTo(4f, topPad + drawH)
-                close()
-            }
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(primary.copy(alpha = 0.28f), Color.Transparent),
-                    startY = topPad,
-                    endY = topPad + drawH
-                )
-            )
-
-            // Outer soft glow behind spline + crisp harmonic line
             drawPath(
                 path = fullPath,
-                color = primary.copy(alpha = 0.16f),
-                style = Stroke(width = 11f, cap = StrokeCap.Round)
-            )
-            drawPath(
-                path = fullPath,
-                color = primary.copy(alpha = 0.52f),
-                style = Stroke(width = 4.2f, cap = StrokeCap.Round)
+                color = inkPrimary.copy(alpha = 0.35f),
+                style = Stroke(width = 3f, cap = StrokeCap.Round)
             )
 
             pts.forEach { p ->
                 val active = animActive && currentBeat >= p.startBeat && currentBeat < p.endBeat
                 val past = animActive && currentBeat >= p.endBeat
                 val barColor = when {
-                    active -> if (inSing) okColor else secondary
-                    past -> primary
-                    else -> primary.copy(alpha = 0.72f)
+                    active -> activeAccent
+                    past -> inkPrimary
+                    else -> inkPrimary.copy(alpha = 0.65f)
                 }
                 drawLine(
                     color = barColor,
                     start = Offset(p.xStart + 6f, p.y),
                     end = Offset(p.xEnd - 6f, p.y),
-                    strokeWidth = if (active) 7f else 4.2f,
+                    strokeWidth = if (active) 6.5f else 3.5f,
                     cap = StrokeCap.Round
                 )
                 if (active) {
                     drawCircle(
-                        color = barColor.copy(alpha = 0.30f),
-                        radius = 19f,
+                        color = activeAccent.copy(alpha = 0.24f),
+                        radius = 17f,
                         center = Offset(p.xMid, p.y)
                     )
                 }
                 drawCircle(
                     color = barColor,
-                    radius = if (active) 7.5f else 4.6f,
+                    radius = if (active) 7f else 4.2f,
                     center = Offset(p.xMid, p.y)
                 )
-                drawSyllable(textMeasurer, p.syllable, p.xMid, h - 18f, active, ext.concertMonitorInk, labelColor)
+                drawSyllable(textMeasurer, p.syllable, p.xMid, h - 20f, active, activeAccent, inkMuted)
             }
         }
 
-        // Luminous Playhead Beam + Melodic Comet Orb riding along the active note
+        // Cursor de lectura con pulso discreto solo al sonar
         if (animActive && currentBeat >= 0f && currentBeat <= totalB) {
             val px = (currentBeat / totalB).coerceIn(0f, 1f) * w
-            val beamColor = if (inSing) okColor else secondary
+            val cursorColor = if (inSing) ext.inTune else activeAccent
             drawLine(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, beamColor.copy(alpha = 0.85f), Color.Transparent),
-                    startY = topPad - 8f,
-                    endY = topPad + drawH + 8f
-                ),
+                color = cursorColor.copy(alpha = 0.72f),
                 start = Offset(px, topPad - 6f),
                 end = Offset(px, topPad + drawH + 4f),
-                strokeWidth = 3.2f
+                strokeWidth = 2.4f
             )
             val activePt = pts.firstOrNull { currentBeat >= it.startBeat && currentBeat < it.endBeat } ?: pts.lastOrNull()
             if (activePt != null) {
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(beamColor.copy(alpha = 0.55f), Color.Transparent),
-                        center = Offset(px, activePt.y),
-                        radius = 28f
-                    ),
-                    radius = 28f,
-                    center = Offset(px, activePt.y)
-                )
-                drawCircle(
-                    color = ext.concertMonitorInk,
+                    color = cursorColor,
                     radius = 5.5f,
                     center = Offset(px, activePt.y)
                 )
@@ -801,35 +719,30 @@ fun MelodyCanvasContent(
                 val sx = (sample.beat / totalB).coerceIn(0f, 1f) * w
                 val sy = yFor(sample.relOffset.coerceIn(minOff - 2f, maxOff + 2f))
                 val dotColor = when {
-                    abs(sample.diffSemitones) <= 0.35f -> okColor
-                    abs(sample.diffSemitones) <= 1.2f -> secondary
-                    else -> ext.stop
+                    abs(sample.diffSemitones) <= 0.35f -> ext.inTune
+                    abs(sample.diffSemitones) <= 1.2f -> activeAccent
+                    else -> ext.outOfTune
                 }
-                drawCircle(color = dotColor, radius = 4.6f, center = Offset(sx, sy))
+                drawCircle(color = dotColor, radius = 4.2f, center = Offset(sx, sy))
             }
         }
 
+        // Etiqueta discreta de ámbito en tipografía Sans >= 12.sp (sin monoespaciada)
         val startNote = NoteHelper.noteName(rootMidi + shift + exercise.events.first().notes.first(), notation)
         val peakNote = NoteHelper.noteName(rootMidi + shift + maxOff, notation)
         val rangeText = if (startNote == peakNote) startNote else "$startNote → ↑$peakNote"
         val rangeMeasure = textMeasurer.measure(
             text = rangeText,
             style = TextStyle(
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = ext.concertMonitorGold
+                fontFamily = SansFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isPlaying) activeAccent else inkMuted
             )
-        )
-        drawRoundRect(
-            color = ext.concertMonitorGold.copy(alpha = 0.14f),
-            topLeft = Offset(0f, 1f),
-            size = Size(rangeMeasure.size.width + 16f, rangeMeasure.size.height + 6f),
-            cornerRadius = CornerRadius(8f, 8f)
         )
         drawText(
             textLayoutResult = rangeMeasure,
-            topLeft = Offset(8f, 4f)
+            topLeft = Offset(2f, 2f)
         )
     }
 }
@@ -846,9 +759,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSyllable(
     val result = measurer.measure(
         text = syllable,
         style = TextStyle(
-            fontFamily = PlusJakartaFontFamily,
-            fontSize = 10.sp,
-            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+            fontFamily = SansFontFamily,
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = if (active) activeColor else mutedColor
         )
     )

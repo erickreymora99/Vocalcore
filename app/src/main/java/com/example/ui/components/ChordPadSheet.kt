@@ -37,7 +37,6 @@ import com.example.model.ChordQuality
 import com.example.model.NoteHelper
 import com.example.model.TuningSystem
 import com.example.ui.VocalCorUiState
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,8 +128,7 @@ fun ChordPadSheet(
                         ) {
                             Text(
                                 text = NoteHelper.pitchClassName(midi, uiState.noteNotation),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
@@ -216,7 +214,6 @@ fun ChordPadSheet(
                             Text(
                                 text = noteLabel,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
