@@ -1,0 +1,181 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AmbienceType
+import com.example.model.ChoralCatalog
+import com.example.model.GuideVoiceMode
+import com.example.model.NoteHelper
+import com.example.model.NoteNotation
+import com.example.model.SweepDirection
+import com.example.model.ThemeMode
+import com.example.model.TimbreType
+import com.example.model.TuningSystem
+import com.example.model.UserRole
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "vocalcor_prefs")
+
+data class StoredSettings(
+    val role: UserRole = UserRole.SOLO,
+    val themeMode: ThemeMode = ThemeMode.AUTO,
+    val noteNotation: NoteNotation = NoteNotation.LATIN,
+    val timbre: TimbreType = TimbreType.PIANO,
+    val ambience: AmbienceType = AmbienceType.ROOM,
+    val tuningSystem: TuningSystem = TuningSystem.EQUAL,
+    val a4Hz: Int = 440,
+    val bpm: Int = 92,
+    val exerciseIndex: Int = 0,
+    val stepSemitones: Int = 1,
+    val sweepDirection: SweepDirection = SweepDirection.UP_DOWN,
+    val guideVoiceMode: GuideVoiceMode = GuideVoiceMode.MEN,
+    val bridgeEnabled: Boolean = false,
+    val cadenceEnabled: Boolean = true,
+    val manualJumpAlert: Boolean = true,
+    val hapticEnabled: Boolean = true,
+    val accompanimentEnabled: Boolean = true,
+    val guideMix: Float = 0.60f,
+    val satbChordMode: Boolean = false,
+    val backgroundPlaybackEnabled: Boolean = false,
+    val showPiano: Boolean = false,
+    val showSatb: Boolean = false,
+    val showControls: Boolean = false,
+    val pedagogyOpen: Boolean = false,
+    val satbEnabled: List<Boolean> = listOf(true, true, true, true),
+    val voiceLowBounds: List<Int> = ChoralCatalog.defaultVoices.map { it.loFull },
+    val voiceHighBounds: List<Int> = ChoralCatalog.defaultVoices.map { it.hiFull },
+    val customSoundFontName: String? = null,
+    val onboardingCompleted: Boolean = false
+)
+
+class PreferencesRepository(private val context: Context) {
+
+    private object Keys {
+        val ROLE = stringPreferencesKey("role")
+        val THEME = stringPreferencesKey("theme")
+        val NOTATION = stringPreferencesKey("notation")
+        val TIMBRE = stringPreferencesKey("timbre")
+        val AMBIENCE = stringPreferencesKey("ambience")
+        val TUNING_SYSTEM = stringPreferencesKey("tuning_system")
+        val A4_HZ = intPreferencesKey("a4_hz")
+        val BPM = intPreferencesKey("bpm")
+        val EXERCISE_INDEX = intPreferencesKey("exercise_index")
+        val STEP_SEMITONES = intPreferencesKey("step_semitones")
+        val SWEEP_DIR = stringPreferencesKey("sweep_dir")
+        val GUIDE_MODE = stringPreferencesKey("guide_mode")
+        val BRIDGE = booleanPreferencesKey("bridge")
+        val CADENCE = booleanPreferencesKey("cadence")
+        val MANUAL_ALERT = booleanPreferencesKey("manual_alert")
+        val HAPTIC = booleanPreferencesKey("haptic")
+        val ACCOMPANIMENT = booleanPreferencesKey("accompaniment")
+        val GUIDE_MIX = floatPreferencesKey("guide_mix")
+        val SATB_CHORD_MODE = booleanPreferencesKey("satb_chord_mode")
+        val BG_PLAYBACK = booleanPreferencesKey("bg_playback")
+        val SHOW_PIANO = booleanPreferencesKey("show_piano")
+        val SHOW_SATB = booleanPreferencesKey("show_satb")
+        val SHOW_CONTROLS = booleanPreferencesKey("show_controls")
+        val PEDAGOGY_OPEN = booleanPreferencesKey("pedagogy_open")
+        val SATB_MASK = stringPreferencesKey("satb_mask")
+        val VOICE_LOWS = stringPreferencesKey("voice_lows")
+        val VOICE_HIGHS = stringPreferencesKey("voice_highs")
+        val CUSTOM_SF2_NAME = stringPreferencesKey("custom_sf2_name")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+    }
+
+    val settingsFlow: Flow<StoredSettings> = context.dataStore.data.map { prefs ->
+        val defaultLows = ChoralCatalog.defaultVoices.map { it.loFull }
+        val defaultHighs = ChoralCatalog.defaultVoices.map { it.hiFull }
+
+        val lows = prefs[Keys.VOICE_LOWS]?.split(",")?.mapNotNull { it.toIntOrNull() }
+            ?.takeIf { it.size == 4 }
+            ?.mapIndexed { _, v -> v.coerceIn(NoteHelper.MIN_MIDI, 83) }
+            ?: defaultLows
+
+        val highs = prefs[Keys.VOICE_HIGHS]?.split(",")?.mapNotNull { it.toIntOrNull() }
+            ?.takeIf { it.size == 4 }
+            ?.mapIndexed { i, v -> v.coerceIn(lows[i] + 1, 88) }
+            ?: defaultHighs
+
+        val satb = prefs[Keys.SATB_MASK]?.split(",")?.map { it == "1" }
+            ?.takeIf { it.size == 4 && it.any { enabled -> enabled } }
+            ?: listOf(true, true, true, true)
+
+        StoredSettings(
+            role = UserRole.fromKey(prefs[Keys.ROLE]),
+            themeMode = ThemeMode.fromKey(prefs[Keys.THEME]),
+            noteNotation = NoteNotation.fromKey(prefs[Keys.NOTATION]),
+            timbre = TimbreType.fromKey(prefs[Keys.TIMBRE]),
+            ambience = AmbienceType.fromKey(prefs[Keys.AMBIENCE]),
+            tuningSystem = TuningSystem.fromKey(prefs[Keys.TUNING_SYSTEM]),
+            a4Hz = prefs[Keys.A4_HZ]?.takeIf { it in listOf(440, 442, 432) } ?: 440,
+            bpm = prefs[Keys.BPM]?.coerceIn(56, 152) ?: 92,
+            exerciseIndex = prefs[Keys.EXERCISE_INDEX]?.coerceIn(0, ChoralCatalog.exercises.lastIndex) ?: 0,
+            stepSemitones = prefs[Keys.STEP_SEMITONES]?.takeIf { it == 1 || it == 2 } ?: 1,
+            sweepDirection = SweepDirection.fromKey(prefs[Keys.SWEEP_DIR]),
+            guideVoiceMode = GuideVoiceMode.fromKey(prefs[Keys.GUIDE_MODE]),
+            bridgeEnabled = prefs[Keys.BRIDGE] ?: false,
+            cadenceEnabled = prefs[Keys.CADENCE] ?: true,
+            manualJumpAlert = prefs[Keys.MANUAL_ALERT] ?: true,
+            hapticEnabled = prefs[Keys.HAPTIC] ?: true,
+            accompanimentEnabled = prefs[Keys.ACCOMPANIMENT] ?: true,
+            guideMix = prefs[Keys.GUIDE_MIX]?.coerceIn(0.15f, 0.95f) ?: 0.60f,
+            satbChordMode = prefs[Keys.SATB_CHORD_MODE] ?: false,
+            backgroundPlaybackEnabled = prefs[Keys.BG_PLAYBACK] ?: false,
+            showPiano = prefs[Keys.SHOW_PIANO] ?: false,
+            showSatb = prefs[Keys.SHOW_SATB] ?: false,
+            showControls = prefs[Keys.SHOW_CONTROLS] ?: false,
+            pedagogyOpen = prefs[Keys.PEDAGOGY_OPEN] ?: false,
+            satbEnabled = satb,
+            voiceLowBounds = lows,
+            voiceHighBounds = highs,
+            customSoundFontName = prefs[Keys.CUSTOM_SF2_NAME]?.takeIf { it.isNotBlank() },
+            onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false
+        )
+    }
+
+    suspend fun saveSettings(settings: StoredSettings) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ROLE] = settings.role.key
+            prefs[Keys.THEME] = settings.themeMode.key
+            prefs[Keys.NOTATION] = settings.noteNotation.key
+            prefs[Keys.TIMBRE] = settings.timbre.key
+            prefs[Keys.AMBIENCE] = settings.ambience.key
+            prefs[Keys.TUNING_SYSTEM] = settings.tuningSystem.key
+            prefs[Keys.A4_HZ] = settings.a4Hz
+            prefs[Keys.BPM] = settings.bpm
+            prefs[Keys.EXERCISE_INDEX] = settings.exerciseIndex
+            prefs[Keys.STEP_SEMITONES] = settings.stepSemitones
+            prefs[Keys.SWEEP_DIR] = settings.sweepDirection.key
+            prefs[Keys.GUIDE_MODE] = settings.guideVoiceMode.key
+            prefs[Keys.BRIDGE] = settings.bridgeEnabled
+            prefs[Keys.CADENCE] = settings.cadenceEnabled
+            prefs[Keys.MANUAL_ALERT] = settings.manualJumpAlert
+            prefs[Keys.HAPTIC] = settings.hapticEnabled
+            prefs[Keys.ACCOMPANIMENT] = settings.accompanimentEnabled
+            prefs[Keys.GUIDE_MIX] = settings.guideMix
+            prefs[Keys.SATB_CHORD_MODE] = settings.satbChordMode
+            prefs[Keys.BG_PLAYBACK] = settings.backgroundPlaybackEnabled
+            prefs[Keys.SHOW_PIANO] = settings.showPiano
+            prefs[Keys.SHOW_SATB] = settings.showSatb
+            prefs[Keys.SHOW_CONTROLS] = settings.showControls
+            prefs[Keys.PEDAGOGY_OPEN] = settings.pedagogyOpen
+            prefs[Keys.SATB_MASK] = settings.satbEnabled.joinToString(",") { if (it) "1" else "0" }
+            prefs[Keys.VOICE_LOWS] = settings.voiceLowBounds.joinToString(",")
+            prefs[Keys.VOICE_HIGHS] = settings.voiceHighBounds.joinToString(",")
+            if (settings.customSoundFontName != null) {
+                prefs[Keys.CUSTOM_SF2_NAME] = settings.customSoundFontName
+            } else {
+                prefs.remove(Keys.CUSTOM_SF2_NAME)
+            }
+            prefs[Keys.ONBOARDING_DONE] = settings.onboardingCompleted
+        }
+    }
+}

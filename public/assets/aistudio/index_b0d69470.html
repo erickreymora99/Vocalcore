@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VocalCor · Estudio Coral</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#103684">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Calentamientos corales científicos (SOVT + pedagogía coral) con puente inteligente y afinador.">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23103684'/%3E%3Crect y='36' width='64' height='7' fill='%233b82f6'/%3E%3Crect y='43' width='64' height='7' fill='%2314b8a6'/%3E%3Crect y='50' width='64' height='7' fill='%23e14b85'/%3E%3Crect y='57' width='64' height='7' fill='%23f59e0b'/%3E%3Cpath d='M25 14v14a7 7 0 0 0 14 0V14M32 35v8' fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="splash" aria-hidden="true">
+  <svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" focusable="false">
+    <defs><radialGradient id="sg" cx="50%" cy="47%" r="65%"><stop offset="0" stop-color="#255cc4"/><stop offset=".6" stop-color="#103684"/><stop offset="1" stop-color="#092154"/></radialGradient></defs>
+    <rect width="360" height="640" fill="url(#sg)"/>
+    <circle class="sr" cx="185" cy="300" r="40" stroke="#60a5fa"/>
+    <circle class="sr" cx="185" cy="300" r="40" stroke="#2dd4bf" style="animation-delay:.75s"/>
+    <circle class="sr" cx="185" cy="300" r="40" stroke="#f472b6" style="animation-delay:1.5s"/>
+    <circle class="sr" cx="185" cy="300" r="40" stroke="#fbbf24" style="animation-delay:2.25s"/>
+    <g fill="none" stroke="#f8fafc" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+      <path class="tn" d="M160 300V240"/><path class="tn r" d="M210 300V240"/>
+      <path d="M160 300Q160 335 185 335Q210 335 210 300"/><path d="M185 335V386"/>
+    </g>
+    <circle cx="185" cy="392" r="10" fill="#f8fafc"/>
+  </svg>
+</div>
+
+<div id="onb" role="dialog" aria-modal="true" aria-labelledby="onbT" hidden>
+  <div class="onb-card">
+    <div class="onb-head">
+      <h2 id="onbT">¿Cómo vas a usar VocalCor?</h2>
+      <button id="onbSkip" style="min-height:34px;padding:4px 12px;font-size:.8rem">Saltar</button>
+    </div>
+    <p class="note" style="margin:0">Empezarás en zona cómoda sin tensión, con opción de activar el puente completo.</p>
+    <div class="onb-grid">
+      <button class="onb-btn full" data-pick="dir">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <div><b>Dirijo un coro</b><small>Panel SATB compacto + control de puente</small></div>
+      </button>
+      <button class="onb-btn" data-pick="3"><span class="dot" style="background:var(--c3)"></span><div><b>Soprano</b><small>Aguda femenina</small></div></button>
+      <button class="onb-btn" data-pick="2"><span class="dot" style="background:var(--c2)"></span><div><b>Mezzo / Contralto</b><small>Media-grave femenina</small></div></button>
+      <button class="onb-btn" data-pick="1"><span class="dot" style="background:var(--c1)"></span><div><b>Tenor</b><small>Aguda masculina</small></div></button>
+      <button class="onb-btn" data-pick="0"><span class="dot" style="background:var(--c0)"></span><div><b>Barítono / Bajo</b><small>Media-grave masculina</small></div></button>
+    </div>
+    <button id="onbTest" class="pri">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      No sé mi cuerda — Test vocal (3 pasos)
+    </button>
+  </div>
+</div>
+
+<div id="modSheet" role="dialog" aria-modal="true" aria-labelledby="modT" hidden>
+  <div class="sheet">
+    <div class="sheet-h">
+      <h2 id="modT">Herramientas opcionales</h2>
+      <button id="modClose" style="min-height:36px;padding:4px 14px;font-size:.82rem">Listo</button>
+    </div>
+    <div class="set-list">
+      <div class="set-row"><div class="set-txt"><b>Evaluar voz en ejercicios</b><small>Escucha tu afinación y guía con Sube / Baja</small></div><label class="sw"><input id="mCoach" type="checkbox"><i></i></label></div>
+      <div class="set-row"><div class="set-txt"><b>Teclado de Piano</b><small>Teclas interactivas debajo del reproductor</small></div><label class="sw"><input id="mPiano" type="checkbox"><i></i></label></div>
+      <div class="set-row"><div class="set-txt"><b>Vista Director SATB (4 cuerdas)</b><small>Fila superior de cuerdas, puente y guía</small></div><label class="sw"><input id="mSatb" type="checkbox"><i></i></label></div>
+      <div class="set-row"><div class="set-txt"><b>Controles de Velocidad y Paso</b><small>Ajuste de BPM, salto tonal y oído</small></div><label class="sw"><input id="mCtrl" type="checkbox"><i></i></label></div>
+      <div class="set-row"><div class="set-txt"><b>Acompañamiento armónico</b><small>Quintas abiertas suaves debajo de la melodía</small></div><label class="sw"><input id="mAcc" type="checkbox" checked><i></i></label></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<main class="app">
+  <noscript><p>Esta aplicación necesita JavaScript activado.</p></noscript>
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23103684'/%3E%3Crect y='36' width='64' height='7' fill='%233b82f6'/%3E%3Crect y='43' width='64' height='7' fill='%2314b8a6'/%3E%3Crect y='50' width='64' height='7' fill='%23e14b85'/%3E%3Crect y='57' width='64' height='7' fill='%23f59e0b'/%3E%3Cpath d='M25 14v14a7 7 0 0 0 14 0V14M32 35v8' fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E" alt="">
+      <div><h1>VocalCor</h1><small id="topSub">Cómodo + Puente</small></div>
+    </div>
+    <button class="pill-btn" id="rolePill"><span class="vdot"></span><span id="roleTxt">Coralista</span></button>
+  </header>
+  <section class="view" id="v-rout" aria-label="Rutinas guiadas">
+    <div id="routListView" style="display:flex;flex-direction:column;gap:12px">
+      <div class="hero-art">
+        <svg class="bg-wave" viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 110 Q 90 35, 180 95 T 400 80" fill="none" stroke="#60a5fa" stroke-width="3"/>
+          <path d="M0 125 Q 110 65, 210 115 T 400 100" fill="none" stroke="#2dd4bf" stroke-width="3"/>
+          <path d="M0 140 Q 120 90, 230 135 T 400 120" fill="none" stroke="#f472b6" stroke-width="3"/>
+          <path d="M0 155 Q 130 115, 250 150 T 400 140" fill="none" stroke="#fbbf24" stroke-width="3"/>
+        </svg>
+        <div class="hero-art-in">
+          <div><h2>Rutinas paso a paso</h2><p>Secuencia SOVT y coral progresiva respetando tu zona cómoda.</p></div>
+          <svg width="40" height="40" viewBox="0 0 64 64" aria-hidden="true" style="flex:none;opacity:.92"><path d="M23 12v18a9 9 0 0 0 18 0V12M32 39v14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="54" r="4" fill="#fff"/></svg>
+        </div>
+        <div class="range-mini">
+          <div><b id="heroVoice">Perfil: Coralista</b><br><span id="heroRange">Registro cómodo listo</span></div>
+          <button id="heroQuick" style="min-height:36px;padding:6px 14px;font-size:.82rem;background:#fff;color:#103684;border:0">Ir a ejercicios</button>
+        </div>
+      </div>
+      <div id="rlist" style="display:flex;flex-direction:column;gap:10px"></div>
+    </div>
+
+    <div class="card" id="routPreview" hidden>
+      <button id="rBackBtn" style="min-height:36px;padding:5px 12px;font-size:.82rem;margin-bottom:10px">← Volver</button>
+      <h2 id="rpTitle" style="margin:0 0 4px;font-size:1.15rem"></h2>
+      <p id="rpMeta" class="kicker" style="color:var(--acc)"></p>
+      <p id="rpDesc" class="note" style="margin:0 0 12px"></p>
+      <div class="rp-prep"><b>Antes del primer sonido (30 seg):</b><span>Suelta hombros y mandíbula; haz dos exhalaciones largas con «ssss».</span></div>
+      <p class="kicker" style="margin-top:12px">Ejercicios de esta sesión:</p>
+      <div id="rpSteps" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px"></div>
+      <button id="rStartBtn" class="pri" style="width:100%;min-height:50px">Comenzar rutina ahora</button>
+    </div>
+  </section>
+
+  <section class="view act" id="v-stud" aria-label="Ejercicios vocales">
+    <div class="rbar" id="rbar" hidden>
+      <div><b id="rbarT"></b><span id="rbarS"></span></div>
+      <div class="rbar-btns">
+        <button id="rNext">Siguiente</button>
+        <button id="rStop" aria-label="Salir">✕</button>
+      </div>
+    </div>
+
+    <div class="ex-top" id="exSelectCard">
+      <select id="pat" class="ex-sel" aria-label="Elegir ejercicio"></select>
+      <button id="bridgeBtn" class="bridge-pill" aria-pressed="false" title="Activar extensión completa (puente)">+ Puente</button>
+      <button id="pedToggle" class="mod-btn" aria-expanded="false">Guía</button>
+    </div>
+
+    <div class="ped-card" id="pedCard" hidden>
+      <div class="ped-row"><span class="ped-tag" id="pedT1">Objetivo</span><p id="pedGoal"></p></div>
+      <div class="ped-row"><span class="ped-tag" id="pedT2">Cómo hacerlo</span><p id="pedHow"></p></div>
+      <div class="ped-row"><span class="ped-tag warn" id="pedT3">Qué evitar</span><p id="pedAvoid"></p></div>
+    </div>
+
+    <div id="soloOctaveRow" hidden>
+      <div class="seg"><button id="soloM" type="button">Voz grave (Hombres)</button><button id="soloW" type="button">Voz aguda (Mujeres)</button></div>
+    </div>
+
+    <!-- TIRA COMPACTA SATB SIEMPRE VISIBLE ARRIBA DEL GRÁFICO -->
+    <div id="mod-satb" hidden>
+      <div class="satb-strip" id="satbGrid"></div>
+    </div>
+
+    <div class="dir-alert" id="dirAlert" hidden><span id="dirAlertTxt"></span></div>
+
+    <div class="vocal-stage">
+      <button class="stage-bar" id="halo" type="button" aria-label="Empezar o pausar">
+        <div class="sb-left">
+          <span class="syl-big" id="sylBig">BRRR</span>
+          <span class="cue-sub" id="cueSub">Toca para empezar</span>
+        </div>
+        <div class="sb-right">
+          <b id="pitchNote">Do3</b>
+          <span class="beat-dots" id="beatDots" aria-hidden="true"><i></i><i></i></span>
+        </div>
+      </button>
+
+      <canvas id="mel" height="122"></canvas>
+
+      <div class="coach-bar" id="coachBar" hidden>
+        <span id="coachTxt">Canta cuando termine la guía</span>
+        <select id="coachModeSel" aria-label="Modo de escucha"><option value="cr">Escucha y repite</option><option value="sim">Simultáneo</option><option value="demo">Demo</option></select>
+      </div>
+
+      <div class="tport">
+        <button id="prev"><svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>Grave</button>
+        <button id="play" class="pri" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg><span>Empezar</span></button>
+        <button id="next">Agudo<svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg></button>
+      </div>
+
+      <div class="sub-tport">
+        <button id="once"><svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Repetir</button>
+        <button id="coachToggle" aria-pressed="false"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>Evaluar</button>
+        <button id="lockBtn" aria-pressed="false"><svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Fijar</button>
+        <button id="modBtn"><svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Más</button>
+      </div>
+    </div>
+
+    <div class="card mod-box" id="mod-ctrl" hidden>
+      <div class="seg guia" id="gd" role="group" aria-label="Guía sonora" style="margin:0 0 10px"><span class="gl">Guía</span></div>
+      <label class="tp">Tempo <input id="bpm" type="range" min="56" max="152" value="92"><span id="bpmv">92 BPM</span></label>
+      <div class="dir-row">
+        <label class="fld" style="flex:1">Salto<select id="step"><option value="1">1 semitono</option><option value="2">2 semitonos</option></select></label>
+        <label class="fld" style="flex:1">Recorrido<select id="modeSel"><option value="ud">Subir y bajar</option><option value="up">Solo subir</option><option value="down">Solo bajar</option></select></label>
+      </div>
+      <div class="dir-row">
+        <button id="giv">Dar nota</button>
+        <button id="revBtn">Bajar aquí</button>
+      </div>
+    </div>
+
+    <div class="card mod-box" id="mod-piano" hidden style="padding:12px">
+      <p class="kicker" style="margin-bottom:4px">Teclado (H = Hombres · M = Mujeres)</p>
+      <div class="pia" id="pia"><div class="kb" id="kb"></div></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-tune" aria-label="Afinador y test vocal">
+    <div class="card">
+      <p class="kicker">Afinador libre y detector de octava</p>
+      <div class="tuner-top">
+        <button id="tPrev" aria-label="Bajar nota"><svg class="ic" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="tuner-ref"><b id="tTarget">Fa3</b><span id="tWho">174.6 Hz</span></div>
+        <button id="tNext" aria-label="Subir nota"><svg class="ic" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg></button>
+      </div>
+      <canvas id="tcv" height="200"></canvas>
+      <div class="vu-wrap"><span>Entrada</span><div class="vu-track"><div class="vu-fill" id="vuFill"></div></div><span id="micStateTxt">En espera</span></div>
+      <div class="vd" id="vd" role="status"><b>Pulsa Micrófono</b><span>Comprueba altura y octava.</span></div>
+      <div class="tuner-acts">
+        <button id="mic" class="pri"><span>Micrófono</span></button>
+        <button id="tPlay">Oír nota</button>
+      </div>
+      <div class="set-row" style="margin-top:10px"><div class="set-txt"><b>Oír nota antes de medir</b><small>Desactívalo para lectura instantánea</small></div><label class="sw"><input id="tuneRef" type="checkbox"><i></i></label></div>
+      <div class="set-row" style="padding-bottom:0"><div class="set-txt"><b>Simulador visual</b><small>Prueba sin micrófono</small></div><button id="tDemo" style="min-height:34px;padding:4px 12px;font-size:.78rem">Probar demo</button></div>
+    </div>
+
+    <div class="card">
+      <p class="kicker">Clasificador vocal acreditado (3 pasos)</p>
+      <p class="note" style="margin:0 0 10px">Mide tu piso grave, tu zona cómoda y tu agudo sin forzar.</p>
+      <button id="tRangeBtn" style="width:100%">Iniciar test vocal (3 pasos)</button>
+      <div class="rtest-box" id="rtestBox" hidden>
+        <div class="rstep-pills"><span id="rp1"></span><span id="rp2"></span><span id="rp3"></span></div>
+        <b id="rtStepTitle">Paso 1 de 3</b>
+        <span class="note" id="rtStepDesc" style="margin:0"></span>
+        <div style="font-size:1.1rem;font-weight:700;color:var(--acc)" id="rtLive">Escuchando…</div>
+        <div class="tuner-acts" style="margin-top:2px"><button id="rtCap" class="pri">Capturar nota</button><button id="rtCancel">Cancelar</button></div>
+      </div>
+      <div id="rtestRes" class="vd ok" hidden style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-conf" aria-label="Ajustes">
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <p class="kicker" style="margin:0">Perfil y apariencia</p>
+      <div class="opt-grid">
+        <label class="fld">Mi perfil<select id="roleSel"><option value="solo">Coralista (General)</option><option value="dir">Director (SATB)</option><option value="3">Soprano</option><option value="2">Mezzo / Contralto</option><option value="1">Tenor</option><option value="0">Barítono / Bajo</option></select></label>
+        <label class="fld">Tema visual<select id="themeSel"><option value="auto">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
+      </div>
+      <button id="reOnb">Abrir asistente de bienvenida</button>
+    </div>
+
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <p class="kicker" style="margin:0">Sonido y ensayo</p>
+      <div class="opt-grid">
+        <label class="fld">Timbre<select id="tb"><option value="pia">Piano de estudio</option><option value="ep">Rhodes cálido</option><option value="voc">Voz coral «Aa»</option></select></label>
+        <label class="fld">Ambiente<select id="rv"><option value="room">Sala cálida</option><option value="dry">Seco (directo)</option></select></label>
+        <label class="fld">Afinación La4<select id="a4"><option value="440">440 Hz</option><option value="442">442 Hz</option><option value="432">432 Hz</option></select></label>
+      </div>
+      <div class="set-list">
+        <div class="set-row"><div class="set-txt"><b>Activar Puente (extensión completa)</b><small>Incluye graves de contralto/bajo y agudos de mezzo/soprano</small></div><label class="sw"><input id="bridgeChk" type="checkbox"><i></i></label></div>
+        <div class="set-row"><div class="set-txt"><b>Enlace armónico al modular</b><small>Acorde modulante en el pulso al cambiar de tono</small></div><label class="sw"><input id="cad" type="checkbox" checked><i></i></label></div>
+        <div class="set-row"><div class="set-txt"><b>Aviso sonoro en saltos manuales</b><small>Puente armónico al pulsar Grave/Agudo</small></div><label class="sw"><input id="ap" type="checkbox" checked><i></i></label></div>
+        <div class="set-row"><div class="set-txt"><b>Vibración háptica</b><small>Respuesta táctil al pulsar controles</small></div><label class="sw"><input id="hap" type="checkbox" checked><i></i></label></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <p class="kicker" style="margin:0">Rangos completos (con puente)</p>
+        <button id="resetRg" style="min-height:32px;padding:4px 10px;font-size:.76rem">Restaurar</button>
+      </div>
+      <div class="rg" id="rg"></div>
+      <p class="note" style="margin-top:12px"><a href="privacy.html" style="color:var(--acc);font-weight:600">Política de privacidad</a> · Procesamiento 100 % local.</p>
+    </div>
+  </section>
+</main>
+
+<nav class="bnav" aria-label="Navegación principal">
+  <div class="bnav-in">
+    <button data-tab="rout"><svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Rutinas</button>
+    <button data-tab="stud" aria-current="page"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/></svg>Ejercicios</button>
+    <button data-tab="tune"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>Afinar</button>
+    <button data-tab="conf"><svg class="ic" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--sf)"/><circle cx="15" cy="12" r="2" fill="var(--sf)"/><circle cx="10" cy="18" r="2" fill="var(--sf)"/></svg>Ajustes</button>
+  </div>
+</nav>
+
+<script src="app.js" defer></script>
+</body>
+</html>

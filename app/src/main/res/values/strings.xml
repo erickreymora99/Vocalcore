@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">VocalCor</string>
+    <string name="app_tagline">Cómodo + Puente</string>
+    <string name="nav_routines">Rutinas</string>
+    <string name="nav_exercises">Ejercicios</string>
+    <string name="nav_tuner">Afinar</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="mic_rationale_title">Permiso de micrófono</string>
+    <string name="mic_rationale_body">VocalCor analiza la altura de tu voz en tiempo real en tu dispositivo para el afinador, el coach y el test vocal. Nada se guarda en disco ni se envía fuera.</string>
+    <string name="mic_grant">Permitir micrófono</string>
+    <string name="mic_demo_fallback">Probar modo demo</string>
+    <string name="privacy_title">Política de privacidad</string>
+    <string name="privacy_body">VocalCor procesa el audio del micrófono al 100% en tiempo real dentro de tu dispositivo usando detección matemática de frecuencia (YIN). La función «Escúchate» conserva únicamente los últimos segundos en memoria RAM temporal y nunca escribe archivos de audio ni transmite datos. Tus preferencias de cuerda y rangos se guardan localmente en tu teléfono.</string>
+    <string name="cd_tuning_fork_logo">Emblema de VocalCor</string>
+    <string name="cd_routines_banner">Ilustración armónica de ondas vocales SATB y diapasón</string>
+</resources>
