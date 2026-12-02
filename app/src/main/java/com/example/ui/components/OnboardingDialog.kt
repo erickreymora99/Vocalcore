@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.TouchApp
@@ -698,7 +699,9 @@ fun ToolsBottomSheet(
     onPlayOnce: () -> Unit = {},
     onToggleLockPitch: () -> Unit = {},
     onReverseHere: () -> Unit = {},
-    onToggleVowelMod: (Boolean) -> Unit = {}
+    onToggleVowelMod: (Boolean) -> Unit = {},
+    onToggleBluetoothSpeaker: (Boolean) -> Unit = {},
+    onToggleDirectorStepPause: (Boolean) -> Unit = {}
 ) {
     val ext = LocalVocalCorColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -820,6 +823,24 @@ fun ToolsBottomSheet(
                 checked = uiState.backgroundPlaybackEnabled,
                 tag = "tool_switch_background_playback",
                 onCheckedChange = onToggleBackgroundPlayback
+            )
+
+            ToolSwitchRow(
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                title = "Modo Corneta Bluetooth",
+                subtitle = if (uiState.bluetoothOutputDetected) "Audio Bluetooth detectado · pre-pulso y proyección" else "Pre-pulso anti-corte y proyección para altavoz externo",
+                checked = uiState.bluetoothSpeakerMode,
+                tag = "tool_switch_bt_speaker",
+                onCheckedChange = onToggleBluetoothSpeaker
+            )
+
+            ToolSwitchRow(
+                icon = Icons.Filled.RecordVoiceOver,
+                title = "Pausa entre fases para explicar",
+                subtitle = "Espera tu señal antes de arrancar cada fase de la rutina",
+                checked = uiState.directorStepPauseEnabled,
+                tag = "tool_switch_director_pause",
+                onCheckedChange = onToggleDirectorStepPause
             )
 
             HorizontalDivider(color = ext.lineSubtle)

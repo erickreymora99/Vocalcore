@@ -49,6 +49,7 @@ data class StoredSettings(
     val directorFocus: DirectorFocus = DirectorFocus.ALL,
     val welcomeChimeEnabled: Boolean = true,
     val lastWelcomeChimeMs: Long = 0L,
+    val welcomeIntroRev: Int = 0,
     val wideStereoChoir: Boolean = true,
     val portamentoEnabled: Boolean = true,
     val breathPulseEnabled: Boolean = true,
@@ -61,7 +62,16 @@ data class StoredSettings(
     val voiceLowBounds: List<Int> = ChoralCatalog.defaultVoices.map { it.loFull },
     val voiceHighBounds: List<Int> = ChoralCatalog.defaultVoices.map { it.hiFull },
     val customSoundFontName: String? = null,
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val bluetoothSpeakerMode: Boolean = false,
+    val monoSpeakerOutput: Boolean = false,
+    val bluetoothLatencyMs: Int = 180,
+    val directorStepPauseEnabled: Boolean = true,
+    val breathInhaleBeats: Int = 4,
+    val breathHoldBeats: Int = 2,
+    val breathExhaleBeats: Int = 4,
+    val breathRestBeats: Int = 2,
+    val breathContinuousMode: Boolean = false
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -89,6 +99,7 @@ class PreferencesRepository(private val context: Context) {
         val DIRECTOR_FOCUS = stringPreferencesKey("director_focus")
         val WELCOME_CHIME_ENABLED = booleanPreferencesKey("welcome_chime_enabled")
         val LAST_WELCOME_CHIME_MS = longPreferencesKey("last_welcome_chime_ms")
+        val WELCOME_INTRO_REV = intPreferencesKey("welcome_intro_rev")
         val WIDE_STEREO_CHOIR = booleanPreferencesKey("wide_stereo_choir")
         val PORTAMENTO_ENABLED = booleanPreferencesKey("portamento_enabled")
         val BREATH_PULSE_ENABLED = booleanPreferencesKey("breath_pulse_enabled")
@@ -102,6 +113,15 @@ class PreferencesRepository(private val context: Context) {
         val VOICE_HIGHS = stringPreferencesKey("voice_highs")
         val CUSTOM_SF2_NAME = stringPreferencesKey("custom_sf2_name")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val BT_SPEAKER_MODE = booleanPreferencesKey("bt_speaker_mode")
+        val MONO_SPEAKER_OUTPUT = booleanPreferencesKey("mono_speaker_output")
+        val BT_LATENCY_MS = intPreferencesKey("bt_latency_ms")
+        val DIRECTOR_STEP_PAUSE = booleanPreferencesKey("director_step_pause")
+        val BREATH_INHALE_BEATS = intPreferencesKey("breath_inhale_beats")
+        val BREATH_HOLD_BEATS = intPreferencesKey("breath_hold_beats")
+        val BREATH_EXHALE_BEATS = intPreferencesKey("breath_exhale_beats")
+        val BREATH_REST_BEATS = intPreferencesKey("breath_rest_beats")
+        val BREATH_CONTINUOUS_MODE = booleanPreferencesKey("breath_continuous_mode")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.dataStore.data.map { prefs ->
@@ -125,15 +145,16 @@ class PreferencesRepository(private val context: Context) {
         val satbChord = prefs[Keys.SATB_CHORD_MODE] ?: false
         val focus = prefs[Keys.DIRECTOR_FOCUS]?.let { DirectorFocus.fromKey(it) }
             ?: if (satbChord) DirectorFocus.CHORD else DirectorFocus.ALL
+        val parsedRole = UserRole.fromKey(prefs[Keys.ROLE])
 
         StoredSettings(
-            role = UserRole.fromKey(prefs[Keys.ROLE]),
+            role = parsedRole,
             themeMode = ThemeMode.fromKey(prefs[Keys.THEME]),
             noteNotation = NoteNotation.fromKey(prefs[Keys.NOTATION]),
             timbre = TimbreType.fromKey(prefs[Keys.TIMBRE]),
             ambience = AmbienceType.fromKey(prefs[Keys.AMBIENCE]),
             tuningSystem = TuningSystem.fromKey(prefs[Keys.TUNING_SYSTEM]),
-            a4Hz = prefs[Keys.A4_HZ]?.takeIf { it in listOf(440, 442, 432) } ?: 440,
+            a4Hz = prefs[Keys.A4_HZ]?.coerceIn(415, 446) ?: 440,
             bpm = prefs[Keys.BPM]?.coerceIn(56, 152) ?: 92,
             exerciseIndex = prefs[Keys.EXERCISE_INDEX]?.coerceIn(0, ChoralCatalog.exercises.lastIndex) ?: 0,
             stepSemitones = prefs[Keys.STEP_SEMITONES]?.takeIf { it == 1 || it == 2 } ?: 1,
@@ -149,6 +170,7 @@ class PreferencesRepository(private val context: Context) {
             directorFocus = focus,
             welcomeChimeEnabled = prefs[Keys.WELCOME_CHIME_ENABLED] ?: true,
             lastWelcomeChimeMs = prefs[Keys.LAST_WELCOME_CHIME_MS] ?: 0L,
+            welcomeIntroRev = prefs[Keys.WELCOME_INTRO_REV] ?: 0,
             wideStereoChoir = prefs[Keys.WIDE_STEREO_CHOIR] ?: true,
             portamentoEnabled = prefs[Keys.PORTAMENTO_ENABLED] ?: true,
             breathPulseEnabled = prefs[Keys.BREATH_PULSE_ENABLED] ?: true,
@@ -161,7 +183,16 @@ class PreferencesRepository(private val context: Context) {
             voiceLowBounds = lows,
             voiceHighBounds = highs,
             customSoundFontName = prefs[Keys.CUSTOM_SF2_NAME]?.takeIf { it.isNotBlank() },
-            onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false
+            onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
+            bluetoothSpeakerMode = prefs[Keys.BT_SPEAKER_MODE] ?: false,
+            monoSpeakerOutput = prefs[Keys.MONO_SPEAKER_OUTPUT] ?: false,
+            bluetoothLatencyMs = prefs[Keys.BT_LATENCY_MS]?.coerceIn(0, 450) ?: 180,
+            directorStepPauseEnabled = prefs[Keys.DIRECTOR_STEP_PAUSE] ?: (parsedRole == UserRole.DIRECTOR),
+            breathInhaleBeats = prefs[Keys.BREATH_INHALE_BEATS]?.coerceIn(2, 8) ?: 4,
+            breathHoldBeats = prefs[Keys.BREATH_HOLD_BEATS]?.coerceIn(0, 8) ?: 2,
+            breathExhaleBeats = prefs[Keys.BREATH_EXHALE_BEATS]?.coerceIn(4, 16) ?: 4,
+            breathRestBeats = prefs[Keys.BREATH_REST_BEATS]?.coerceIn(1, 4) ?: 2,
+            breathContinuousMode = prefs[Keys.BREATH_CONTINUOUS_MODE] ?: false
         )
     }
 
@@ -189,6 +220,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.DIRECTOR_FOCUS] = settings.directorFocus.key
             prefs[Keys.WELCOME_CHIME_ENABLED] = settings.welcomeChimeEnabled
             prefs[Keys.LAST_WELCOME_CHIME_MS] = settings.lastWelcomeChimeMs
+            prefs[Keys.WELCOME_INTRO_REV] = settings.welcomeIntroRev
             prefs[Keys.WIDE_STEREO_CHOIR] = settings.wideStereoChoir
             prefs[Keys.PORTAMENTO_ENABLED] = settings.portamentoEnabled
             prefs[Keys.BREATH_PULSE_ENABLED] = settings.breathPulseEnabled
@@ -206,12 +238,22 @@ class PreferencesRepository(private val context: Context) {
                 prefs.remove(Keys.CUSTOM_SF2_NAME)
             }
             prefs[Keys.ONBOARDING_DONE] = settings.onboardingCompleted
+            prefs[Keys.BT_SPEAKER_MODE] = settings.bluetoothSpeakerMode
+            prefs[Keys.MONO_SPEAKER_OUTPUT] = settings.monoSpeakerOutput
+            prefs[Keys.BT_LATENCY_MS] = settings.bluetoothLatencyMs
+            prefs[Keys.DIRECTOR_STEP_PAUSE] = settings.directorStepPauseEnabled
+            prefs[Keys.BREATH_INHALE_BEATS] = settings.breathInhaleBeats
+            prefs[Keys.BREATH_HOLD_BEATS] = settings.breathHoldBeats
+            prefs[Keys.BREATH_EXHALE_BEATS] = settings.breathExhaleBeats
+            prefs[Keys.BREATH_REST_BEATS] = settings.breathRestBeats
+            prefs[Keys.BREATH_CONTINUOUS_MODE] = settings.breathContinuousMode
         }
     }
 
-    suspend fun recordWelcomeChimePlayed(timestampMs: Long) {
+    suspend fun recordWelcomeChimePlayed(timestampMs: Long, introRev: Int) {
         context.dataStore.edit { prefs ->
             prefs[Keys.LAST_WELCOME_CHIME_MS] = timestampMs
+            prefs[Keys.WELCOME_INTRO_REV] = introRev
         }
     }
 }

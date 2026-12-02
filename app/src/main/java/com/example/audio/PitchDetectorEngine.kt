@@ -74,7 +74,8 @@ class PitchDetectorEngine {
     fun start(
         scope: CoroutineScope,
         onReading: (PitchReading) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        avoidTelephonySco: Boolean = true
     ) {
         stop()
         recordJob = scope.launch(Dispatchers.IO) {
@@ -87,7 +88,9 @@ class PitchDetectorEngine {
                     AudioFormat.ENCODING_PCM_16BIT
                 ).coerceAtLeast(WINDOW_SIZE * 2)
 
-                val preferredSource = if (AcousticEchoCanceler.isAvailable()) {
+                // Avoid VOICE_COMMUNICATION when connected to a Bluetooth speaker so Android
+                // does not switch A2DP audio output into low-bandwidth 8/16 kHz HFP/SCO call mode.
+                val preferredSource = if (!avoidTelephonySco && AcousticEchoCanceler.isAvailable()) {
                     MediaRecorder.AudioSource.VOICE_COMMUNICATION
                 } else {
                     MediaRecorder.AudioSource.VOICE_RECOGNITION

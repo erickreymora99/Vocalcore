@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,12 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,6 +54,7 @@ import com.example.model.NoteHelper
 import com.example.model.NoteNotation
 import com.example.model.VoicePart
 import com.example.ui.theme.LocalVocalCorColors
+import com.example.ui.theme.directionalBorder
 import kotlinx.coroutines.launch
 
 @Composable
@@ -96,8 +101,10 @@ fun PianoKeyboard(
         exerciseNoteOffsets.map { rootMidi + activeShift + it }.toSet()
     }
 
-    LaunchedEffect(rootMidi) {
-        val approxWhite = whiteMidis.indexOfFirst { it >= rootMidi }.coerceAtLeast(0)
+    val centerMidi = rootMidi + activeShift
+
+    LaunchedEffect(rootMidi, activeShift) {
+        val approxWhite = whiteMidis.indexOfFirst { it >= centerMidi }.coerceAtLeast(0)
         val targetPx = ((approxWhite - 4).coerceAtLeast(0) * whiteKeyPx).toInt()
         if (scrollState.maxValue > 0) {
             scrollState.animateScrollTo(targetPx.coerceIn(0, scrollState.maxValue))
@@ -128,7 +135,7 @@ fun PianoKeyboard(
             .testTag("piano_keyboard_card"),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.outlineSubtle)
+        border = directionalBorder()
     ) {
         Column(
             modifier = Modifier
@@ -160,7 +167,7 @@ fun PianoKeyboard(
                     TextButton(
                         onClick = {
                             scope.launch {
-                                val approxWhite = whiteMidis.indexOfFirst { it >= rootMidi }.coerceAtLeast(0)
+                                val approxWhite = whiteMidis.indexOfFirst { it >= centerMidi }.coerceAtLeast(0)
                                 val targetPx = ((approxWhite - 4).coerceAtLeast(0) * whiteKeyPx).toInt()
                                 scrollState.animateScrollTo(targetPx.coerceIn(0, scrollState.maxValue))
                             }
@@ -187,8 +194,12 @@ fun PianoKeyboard(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RootLegendBadge("H", NoteHelper.noteName(menRoot, notation), ext.bass)
-                    RootLegendBadge("M", NoteHelper.noteName(womenRoot, notation), ext.mezzo)
+                    if (isDirectorView) {
+                        RootLegendBadge("H", NoteHelper.noteName(menRoot, notation), ext.bass)
+                        RootLegendBadge("M", NoteHelper.noteName(womenRoot, notation), ext.mezzo)
+                    } else {
+                        RootLegendBadge("Guía", NoteHelper.noteName(centerMidi, notation), ext.accentAmber)
+                    }
                 }
             }
 
@@ -237,11 +248,12 @@ fun PianoKeyboard(
                                 }
                             }
                     ) {
-                        // White keys visual layer
+                        // White keys visual layer (with 3D front bevel & tactile press depth)
                         Row(modifier = Modifier.fillMaxSize()) {
                             whiteMidis.forEach { midi ->
                                 val isLit = midi in litNotes
                                 val isHeld = midi in heldKeys
+                                val isPressed = isHeld || isLit
                                 val isInScale = midi in activeScaleNotes
                                 val isMenRoot = midi == menRoot
                                 val isWomenRoot = midi == womenRoot
@@ -255,26 +267,55 @@ fun PianoKeyboard(
                                     isLit -> MaterialTheme.colorScheme.onPrimaryContainer
                                     else -> ext.pianoIvoryInk
                                 }
+                                val lipHeight by animateDpAsState(
+                                    targetValue = if (isPressed) 1.5.dp else 5.dp,
+                                    animationSpec = tween(65),
+                                    label = "whiteLip_$midi"
+                                )
+                                val keyDrop by animateDpAsState(
+                                    targetValue = if (isPressed) 3.dp else 0.dp,
+                                    animationSpec = tween(65),
+                                    label = "whiteDrop_$midi"
+                                )
 
                                 Box(
                                     modifier = Modifier
                                         .width(whiteKeyWidth)
                                         .fillMaxHeight()
                                         .padding(horizontal = 1.dp)
+                                        .offset(y = keyDrop)
                                         .clip(RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
-                                        .background(bgColor)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    bgColor,
+                                                    if (isPressed) bgColor else bgColor.copy(alpha = 0.92f)
+                                                )
+                                            )
+                                        )
                                         .border(
                                             1.dp,
-                                            if (isHeld || isLit) MaterialTheme.colorScheme.primary else ext.pianoIvoryBorder,
+                                            if (isPressed) MaterialTheme.colorScheme.primary else ext.pianoIvoryBorder,
                                             RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)
                                         )
                                         .testTag("piano_key_$midi"),
                                     contentAlignment = Alignment.BottomCenter
                                 ) {
+                                    // 3D front ivory bevel lip
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .height(lipHeight)
+                                            .background(
+                                                if (isPressed) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                                else ext.pianoIvoryBorder.copy(alpha = 0.42f)
+                                            )
+                                    )
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(3.dp),
-                                        modifier = Modifier.padding(bottom = 6.dp)
+                                        modifier = Modifier.padding(bottom = 8.dp)
                                     ) {
                                         if (isMenRoot) MiniKeyDot("H", ext.bass)
                                         if (isWomenRoot) MiniKeyDot("M", ext.mezzo)
@@ -301,12 +342,13 @@ fun PianoKeyboard(
                             }
                         }
 
-                        // Black keys visual layer
+                        // Black keys visual layer (with 3D ebony slope & press depression)
                         blackMidis.forEach { midi ->
                             val leftWhiteIdx = whiteIndexByMidi[midi - 1] ?: return@forEach
                             val xOffset = whiteKeyWidth * (leftWhiteIdx + 1) - (blackKeyWidth / 2)
                             val isLit = midi in litNotes
                             val isHeld = midi in heldKeys
+                            val isPressed = isHeld || isLit
                             val isInScale = midi in activeScaleNotes
                             val isMenRoot = midi == menRoot
                             val isWomenRoot = midi == womenRoot
@@ -316,25 +358,53 @@ fun PianoKeyboard(
                                 isLit -> MaterialTheme.colorScheme.secondary
                                 else -> ext.pianoEbony
                             }
+                            val ebonyDrop by animateDpAsState(
+                                targetValue = if (isPressed) 2.5.dp else 0.dp,
+                                animationSpec = tween(65),
+                                label = "blackDrop_$midi"
+                            )
+                            val ebonyBevel by animateDpAsState(
+                                targetValue = if (isPressed) 2.dp else 6.dp,
+                                animationSpec = tween(65),
+                                label = "blackBevel_$midi"
+                            )
 
                             Box(
                                 modifier = Modifier
-                                    .offset(x = xOffset)
+                                    .offset(x = xOffset, y = ebonyDrop)
                                     .width(blackKeyWidth)
                                     .height(blackKeyHeight)
                                     .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
-                                    .background(bgColor)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                bgColor,
+                                                if (isPressed) bgColor else ext.pianoEbonyBorder
+                                            )
+                                        )
+                                    )
                                     .border(
                                         1.dp,
-                                        if (isHeld || isLit) Color.White.copy(alpha = 0.85f) else ext.pianoEbonyBorder,
+                                        if (isPressed) Color.White.copy(alpha = 0.85f) else ext.pianoEbonyBorder,
                                         RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp)
                                     )
                                     .testTag("piano_key_$midi"),
                                 contentAlignment = Alignment.BottomCenter
                             ) {
+                                // Subtle 3D ebony front bevel
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(ebonyBevel)
+                                        .background(
+                                            if (isPressed) Color.White.copy(alpha = 0.22f)
+                                            else Color.White.copy(alpha = 0.12f)
+                                        )
+                                )
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(bottom = 5.dp),
+                                    modifier = Modifier.padding(bottom = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     if (isMenRoot) MiniKeyDot("H", ext.bass)

@@ -28,7 +28,8 @@ val NoteHeroStyle = TextStyle(
     fontWeight = FontWeight.Bold,
     fontSize = 64.sp,
     lineHeight = 70.sp,
-    letterSpacing = (-0.5).sp
+    letterSpacing = (-0.5).sp,
+    fontFeatureSettings = "tnum"
 )
 
 val Typography = Typography(

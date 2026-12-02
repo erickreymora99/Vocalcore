@@ -11,6 +11,6 @@
     <string name="mic_grant">Permitir micrófono</string>
     <string name="mic_demo_fallback">Probar modo demo</string>
     <string name="privacy_title">Política de privacidad</string>
-    <string name="privacy_body">VocalCor procesa el audio del micrófono al 100% en tiempo real dentro de tu dispositivo usando detección matemática de frecuencia (YIN). La función «Escúchate» conserva únicamente los últimos segundos en memoria RAM temporal y nunca escribe archivos de audio ni transmite datos. Tus preferencias de cuerda y rangos se guardan localmente en tu teléfono.</string>
+    <string name="privacy_body" formatted="false">VocalCor procesa el audio del micrófono al 100% en tiempo real dentro de tu dispositivo usando detección matemática de frecuencia (YIN). La función «Escúchate» conserva únicamente los últimos segundos en memoria RAM temporal y nunca escribe archivos de audio ni transmite datos. Tus preferencias de cuerda y rangos se guardan localmente en tu teléfono.</string>
     <string name="cd_tuning_fork_logo">Emblema de VocalCor</string>
 </resources>

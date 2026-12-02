@@ -60,9 +60,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -70,14 +73,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AlertLevel
 import com.example.model.CoachMode
+import com.example.model.DirectorFocus
 import com.example.model.NoteHelper
 import com.example.model.TimbreType
 import com.example.model.VoiceZoneStatus
 import com.example.ui.CoachStatus
 import com.example.ui.VocalCorUiState
+import com.example.ui.components.DirectorBriefingCard
 import com.example.ui.components.VocalStageCard
 import com.example.ui.theme.LocalVocalCorColors
 import com.example.ui.theme.SerifFontFamily
+import com.example.ui.theme.directionalBorder
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.tabular
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -92,6 +100,8 @@ fun StudioScreen(
     onTogglePedagogy: () -> Unit,
     onSelectTimbre: (TimbreType) -> Unit,
     onToggleBridge: () -> Unit,
+    onSetDirectorFocus: (DirectorFocus) -> Unit = {},
+    onSelectDirectorSection: (Int) -> Unit = {},
     onToggleSatbVoice: (Int) -> Unit,
     onSoloSatbVoice: (Int) -> Unit,
     onStepPitch: (Int) -> Unit,
@@ -109,6 +119,17 @@ fun StudioScreen(
     onOpenTools: () -> Unit,
     onNextRoutineStep: () -> Unit,
     onStopRoutine: () -> Unit,
+    satbDisplayMidi: (Int) -> Int = { idx -> uiState.rootMidi + uiState.voices[idx].shift },
+    onContinueBriefing: () -> Unit = {},
+    onPlayBriefingDemo: () -> Unit = {},
+    onSkipBriefingStep: () -> Unit = {},
+    onTogglePauseBetweenSteps: (Boolean) -> Unit = {},
+    onSetBreathInhale: (Int) -> Unit = {},
+    onSetBreathHold: (Int) -> Unit = {},
+    onSetBreathExhale: (Int) -> Unit = {},
+    onSetBreathRest: (Int) -> Unit = {},
+    onSetBreathContinuous: (Boolean) -> Unit = {},
+    onApplyBreathPreset: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val ext = LocalVocalCorColors.current
@@ -166,12 +187,17 @@ fun StudioScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = if (ex.isGuidedOnly && uiState.guidedTimerRemainingSec > 0) {
-                                                "${step.label} · ${uiState.guidedTimerRemainingSec} s"
+                                            text = if (ex.isGuidedOnly) {
+                                                val secShown = if (uiState.guidedTimerRemainingSec > 0) {
+                                                    uiState.guidedTimerRemainingSec
+                                                } else {
+                                                    step.durationSecOverride ?: ex.defaultGuidedSeconds
+                                                }
+                                                "${step.label} · ${secShown} s"
                                             } else {
                                                 "${step.label} (${uiState.routineStepRepeatCount + 1}/${step.steps})"
                                             },
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodyMedium.tabular(),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -342,6 +368,31 @@ fun StudioScreen(
                     }
                 }
 
+                AnimatedVisibility(
+                    visible = uiState.routineWaitingForDirector && uiState.activeRoutine != null,
+                    enter = fadeIn(tween(200)) + expandVertically(),
+                    exit = fadeOut(tween(150)) + shrinkVertically()
+                ) {
+                    DirectorBriefingCard(
+                        uiState = uiState,
+                        activeShift = activeShift,
+                        onContinuePhase = onContinueBriefing,
+                        onPlayDemo = onPlayBriefingDemo,
+                        onGiveReference = onGiveReference,
+                        onSkipStep = onSkipBriefingStep,
+                        onTogglePauseBetweenSteps = onTogglePauseBetweenSteps
+                    )
+                }
+
+                val compassVoiceIdx = uiState.soloVoiceIndex
+                    ?: uiState.role.voiceIndex
+                    ?: when {
+                        uiState.isDirectorView && uiState.directorFocus == DirectorFocus.WOMEN_ONLY -> 3
+                        uiState.isDirectorView && uiState.directorFocus == DirectorFocus.MEN_ONLY -> 1
+                        else -> null
+                    }
+                val compassZone = compassVoiceIdx?.let { uiState.passaggioZones.getOrNull(it) }
+
                 // Partitura de ensayo protagonista
                 VocalStageCard(
                     exercise = ex,
@@ -373,6 +424,24 @@ fun StudioScreen(
                     allowVowelMod = uiState.vowelModificationEnabled && uiState.isDirectorView,
                     guidedRemainingSec = uiState.guidedTimerRemainingSec,
                     guidedTotalSec = uiState.guidedTimerTotalSec,
+                    soundLevel = uiState.studioSoundLevel,
+                    beatDotsTotal = uiState.beatDotsTotal,
+                    compassPassaggioZone = compassZone,
+                    breathPhase = uiState.breathPhase,
+                    breathPhaseBeat = uiState.breathPhaseBeat,
+                    breathPhaseTotalBeats = uiState.breathPhaseTotalBeats,
+                    breathPhaseProgress = uiState.breathPhaseProgress,
+                    breathInhaleBeats = uiState.breathInhaleBeats,
+                    breathHoldBeats = uiState.breathHoldBeats,
+                    breathExhaleBeats = uiState.breathExhaleBeats,
+                    breathRestBeats = uiState.breathRestBeats,
+                    breathContinuousMode = uiState.breathContinuousMode,
+                    onSetInhaleBeats = onSetBreathInhale,
+                    onSetHoldBeats = onSetBreathHold,
+                    onSetExhaleBeats = onSetBreathExhale,
+                    onSetRestBeats = onSetBreathRest,
+                    onSetContinuousMode = onSetBreathContinuous,
+                    onApplyBreathPreset = onApplyBreathPreset,
                     topRightContent = {
                         Box {
                             Surface(
@@ -454,64 +523,105 @@ fun StudioScreen(
                     }
                 }
 
-                // Tira SATB (visible solo en modo Director o con consola SATB activa)
+                // Tira SATB y referencia de octava para Director
                 AnimatedVisibility(
                     visible = uiState.isDirectorView && !ex.isGuidedOnly,
                     enter = fadeIn(tween(220)) + expandVertically(),
                     exit = fadeOut(tween(150)) + shrinkVertically()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, ext.lineSubtle),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("satb_unified_strip")
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            uiState.voices.forEachIndexed { idx, v ->
-                                val enabled = uiState.satbEnabled[idx]
-                                val fit = enabled && fitsVoice(idx)
-                                val zone = if (fit) zoneOfVoice(idx) else VoiceZoneStatus.OUT
-                                val vColor = v.color(ext)
-                                val noteLabel = if (fit) NoteHelper.noteName(uiState.rootMidi + v.shift, uiState.noteNotation) else "—"
-                                val isBridge = zone == VoiceZoneStatus.LOW_BRIDGE || zone == VoiceZoneStatus.HIGH_BRIDGE
-
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 56.dp)
-                                        .combinedClickable(
-                                            onClick = { onToggleSatbVoice(idx) },
-                                            onLongClick = { onSoloSatbVoice(idx) }
-                                        )
-                                        .padding(vertical = 10.dp, horizontal = 4.dp)
-                                        .testTag("satb_voice_card_$idx"),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("director_focus_row")
+                        ) {
+                            DirectorFocus.entries.forEachIndexed { idx, focus ->
+                                val isFocusSelected = uiState.soloVoiceIndex == null && uiState.directorFocus == focus
+                                SegmentedButton(
+                                    selected = isFocusSelected,
+                                    onClick = { onSetDirectorFocus(focus) },
+                                    shape = SegmentedButtonDefaults.itemShape(idx, DirectorFocus.entries.size),
+                                    modifier = Modifier.testTag("director_focus_${focus.key}")
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(24.dp)
-                                            .height(3.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (fit) vColor else ext.lineSubtle)
-                                    )
                                     Text(
-                                        text = v.shortName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (enabled) vColor else ext.inkSecondary.copy(alpha = 0.5f)
-                                    )
-                                    Text(
-                                        text = noteLabel,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (fit) {
-                                            if (isBridge) ext.accentAmber else MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            ext.inkSecondary.copy(alpha = 0.45f)
-                                        }
+                                        text = focus.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = directionalBorder(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("satb_unified_strip")
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    uiState.voices.forEachIndexed { idx, v ->
+                                        val enabled = uiState.satbEnabled[idx]
+                                        val isSolo = uiState.soloVoiceIndex == idx
+                                        val fit = enabled && fitsVoice(idx)
+                                        val zone = if (fit) zoneOfVoice(idx) else VoiceZoneStatus.OUT
+                                        val vColor = v.color(ext)
+                                        val noteLabel = if (fit) NoteHelper.noteName(satbDisplayMidi(idx), uiState.noteNotation) else "—"
+                                        val isBridge = zone == VoiceZoneStatus.LOW_BRIDGE || zone == VoiceZoneStatus.HIGH_BRIDGE
+                                        val voiceInteraction = remember { MutableInteractionSource() }
+
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 56.dp)
+                                                .pressScale(voiceInteraction, 0.94f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (isSolo) vColor.copy(alpha = 0.14f) else Color.Transparent)
+                                                .combinedClickable(
+                                                    interactionSource = voiceInteraction,
+                                                    indication = null,
+                                                    onClick = { onSelectDirectorSection(idx) },
+                                                    onLongClick = { onToggleSatbVoice(idx) }
+                                                )
+                                                .padding(vertical = 10.dp, horizontal = 4.dp)
+                                                .testTag("satb_voice_card_$idx"),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(if (isSolo) 32.dp else 24.dp)
+                                                    .height(if (isSolo) 4.dp else 3.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (fit) vColor else ext.lineSubtle)
+                                            )
+                                            Text(
+                                                text = v.shortName,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (isSolo) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (enabled) vColor else ext.inkSecondary.copy(alpha = 0.5f)
+                                            )
+                                            Text(
+                                                text = noteLabel,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = if (fit) {
+                                                    if (isBridge) ext.accentAmber else MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    ext.inkSecondary.copy(alpha = 0.45f)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = ext.lineSubtle.copy(alpha = 0.6f))
+                                Text(
+                                    text = "Toca una cuerda para oír su octava sola · Mantén para combinar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.inkSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
                             }
                         }
                     }
@@ -598,6 +708,11 @@ fun StudioScreen(
                 border = BorderStroke(1.dp, ext.lineSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val graveInteraction = remember { MutableInteractionSource() }
+                val playInteraction = remember { MutableInteractionSource() }
+                val agudoInteraction = remember { MutableInteractionSource() }
+                val toolsInteraction = remember { MutableInteractionSource() }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -608,11 +723,13 @@ fun StudioScreen(
                     OutlinedButton(
                         onClick = { onStepPitch(-1) },
                         enabled = !ex.isGuidedOnly,
+                        interactionSource = graveInteraction,
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 56.dp)
+                            .pressScale(graveInteraction)
                             .testTag("transport_grave_button")
                     ) {
                         Icon(
@@ -627,11 +744,19 @@ fun StudioScreen(
                         )
                     }
 
+                    val playScale by animateFloatAsState(
+                        targetValue = if (uiState.isPlaying) 1f + uiState.studioSoundLevel * 0.028f else 1f,
+                        animationSpec = tween(110),
+                        label = "playButtonPulse"
+                    )
                     Button(
-                        onClick = onTogglePlay,
+                        onClick = if (uiState.routineWaitingForDirector) onContinueBriefing else onTogglePlay,
+                        interactionSource = playInteraction,
                         modifier = Modifier
                             .weight(1.35f)
                             .heightIn(min = 56.dp)
+                            .scale(playScale)
+                            .pressScale(playInteraction, 0.95f)
                             .testTag("transport_play_button"),
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
@@ -654,7 +779,7 @@ fun StudioScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (uiState.isPlaying) "Parar" else "Empezar",
+                            text = if (uiState.isPlaying) "Parar" else if (uiState.routineWaitingForDirector) "Iniciar fase" else "Empezar",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1
                         )
@@ -663,11 +788,13 @@ fun StudioScreen(
                     OutlinedButton(
                         onClick = { onStepPitch(1) },
                         enabled = !ex.isGuidedOnly,
+                        interactionSource = agudoInteraction,
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 56.dp)
+                            .pressScale(agudoInteraction)
                             .testTag("transport_agudo_button")
                     ) {
                         Text(
@@ -684,11 +811,13 @@ fun StudioScreen(
 
                     Surface(
                         onClick = onOpenTools,
+                        interactionSource = toolsInteraction,
                         shape = RoundedCornerShape(16.dp),
                         color = if (uiState.showToolsSheet) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh,
                         border = BorderStroke(1.dp, if (uiState.showToolsSheet) ext.accentAmber else ext.lineSubtle),
                         modifier = Modifier
                             .size(56.dp)
+                            .pressScale(toolsInteraction)
                             .testTag("studio_tools_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {

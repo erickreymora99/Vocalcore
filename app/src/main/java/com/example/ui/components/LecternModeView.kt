@@ -16,13 +16,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,13 +44,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.NoteHelper
@@ -48,6 +64,8 @@ import com.example.ui.VocalCorUiState
 import com.example.ui.theme.LocalVocalCorColors
 import com.example.ui.theme.NoteHeroStyle
 import com.example.ui.theme.SerifFontFamily
+import com.example.ui.theme.paperGrainBackground
+import com.example.ui.theme.tabular
 
 @Composable
 fun LecternModeView(
@@ -57,7 +75,16 @@ fun LecternModeView(
     onStepPitch: (Int) -> Unit,
     onTogglePlay: () -> Unit,
     onPlayOnce: () -> Unit,
+    onGiveReference: () -> Unit = {},
     onExit: () -> Unit,
+    satbDisplayMidi: (Int) -> Int = { idx -> uiState.rootMidi + uiState.voices[idx].shift },
+    onContinueBriefing: () -> Unit = {},
+    onPlayBriefingDemo: () -> Unit = {},
+    onSkipBriefingStep: () -> Unit = {},
+    onTogglePauseBetweenSteps: (Boolean) -> Unit = {},
+    onNextRoutineStep: () -> Unit = {},
+    onReverseHere: () -> Unit = {},
+    onToggleLockPitch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onExit)
@@ -75,35 +102,84 @@ fun LecternModeView(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .paperGrainBackground(ext.isDark)
             .systemBarsPadding()
-            .padding(24.dp)
+            .padding(20.dp)
             .testTag("lectern_mode_view"),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Fase ${ex.phase.order} de 9 · ${ex.name}",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "${uiState.bpm} ppm · ${ex.dynamicMarking} · ${if (uiState.currentDirection > 0) "Subiendo" else "Bajando"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.inkSecondary
-                )
-            }
-            IconButton(
-                onClick = onExit,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("lectern_exit_button")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.FullscreenExit, contentDescription = "Salir de modo atril")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Fase ${ex.phase.order} de 9 · ${ex.name}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${uiState.bpm} ppm · ${ex.dynamicMarking} · ${if (uiState.currentDirection > 0) "Subiendo" else "Bajando"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.inkSecondary
+                    )
+                }
+                IconButton(
+                    onClick = onExit,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("lectern_exit_button")
+                ) {
+                    Icon(Icons.Filled.FullscreenExit, contentDescription = "Salir de modo atril")
+                }
+            }
+
+            val routine = uiState.activeRoutine
+            if (routine != null) {
+                val step = routine.steps.getOrNull(uiState.routineStepIndex)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ext.surfaceHigh,
+                    border = BorderStroke(1.dp, ext.accentAmber.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val routineInfoSuffix = when {
+                            ex.isGuidedOnly && uiState.guidedTimerRemainingSec > 0 -> " · ${uiState.guidedTimerRemainingSec} s"
+                            ex.isGuidedOnly && step != null -> " · ${step.durationSecOverride ?: ex.defaultGuidedSeconds} s"
+                            !ex.isGuidedOnly && step != null -> " (${uiState.routineStepRepeatCount + 1}/${step.steps})"
+                            else -> ""
+                        }
+                        Text(
+                            text = "${routine.name} · ${uiState.routineStepIndex + 1}/${routine.steps.size}$routineInfoSuffix",
+                            style = MaterialTheme.typography.labelLarge.tabular(),
+                            color = ext.accentAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onNextRoutineStep,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("lectern_next_phase_button")
+                        ) {
+                            Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Sig. fase")
+                        }
+                    }
+                }
             }
         }
 
@@ -111,29 +187,40 @@ fun LecternModeView(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(vertical = 16.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (ex.isGuidedOnly) {
-                Text(
-                    text = if (uiState.isPlaying && uiState.guidedTimerRemainingSec > 0) {
-                        "${uiState.guidedTimerRemainingSec} s"
-                    } else {
-                        "${ex.defaultGuidedSeconds} s"
-                    },
-                    style = NoteHeroStyle,
-                    color = heroColor
+            if (uiState.routineWaitingForDirector && uiState.activeRoutine != null) {
+                DirectorBriefingCard(
+                    uiState = uiState,
+                    activeShift = activeShift,
+                    onContinuePhase = onContinueBriefing,
+                    onPlayDemo = onPlayBriefingDemo,
+                    onGiveReference = onGiveReference,
+                    onSkipStep = onSkipBriefingStep,
+                    onTogglePauseBetweenSteps = onTogglePauseBetweenSteps
                 )
-                Text(
-                    text = uiState.cueText,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = ex.how,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = ext.inkSecondary
+            } else if (ex.isGuidedOnly) {
+                BreathGuidedPanel(
+                    exercise = ex,
+                    cueText = uiState.cueText,
+                    activeSyllable = uiState.activeSyllable,
+                    beatDotsActive = uiState.beatDotsActive,
+                    isPlaying = uiState.isPlaying,
+                    remainingSec = uiState.guidedTimerRemainingSec,
+                    totalSec = uiState.guidedTimerTotalSec,
+                    breathPhase = uiState.breathPhase,
+                    breathPhaseBeat = uiState.breathPhaseBeat,
+                    breathPhaseTotalBeats = uiState.breathPhaseTotalBeats,
+                    breathPhaseProgress = uiState.breathPhaseProgress,
+                    breathInhaleBeats = uiState.breathInhaleBeats,
+                    breathHoldBeats = uiState.breathHoldBeats,
+                    breathExhaleBeats = uiState.breathExhaleBeats,
+                    breathRestBeats = uiState.breathRestBeats,
+                    breathContinuousMode = uiState.breathContinuousMode,
+                    compact = true
                 )
             } else {
                 Row(
@@ -176,11 +263,46 @@ fun LecternModeView(
                     }
                 }
 
-                Text(
-                    text = uiState.cueText,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = if (isSounding) ext.accentAmber else MaterialTheme.colorScheme.onBackground
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = uiState.cueText,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = if (isSounding) ext.accentAmber else MaterialTheme.colorScheme.onBackground
+                    )
+                    if (uiState.beatDotsActive >= 0) {
+                        val dotCount = uiState.beatDotsTotal.coerceIn(1, 4)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            repeat(dotCount) { idx ->
+                                val isCurrent = idx == uiState.beatDotsActive
+                                val isDone = idx <= uiState.beatDotsActive
+                                val dotScale by animateFloatAsState(
+                                    targetValue = if (isCurrent) 1.4f else 1f,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                                    label = "lecternDot$idx"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .scale(dotScale)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isCurrent -> ext.accentAmber
+                                                isDone -> ext.accentAmber.copy(alpha = 0.55f)
+                                                else -> ext.lineSubtle
+                                            }
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (uiState.isDirectorView) {
                     Row(
@@ -202,7 +324,7 @@ fun LecternModeView(
                                 ) {
                                     Text(v.shortName, style = MaterialTheme.typography.labelMedium, color = c)
                                     Text(
-                                        text = if (active) NoteHelper.noteName(uiState.rootMidi + v.shift, uiState.noteNotation) else "—",
+                                        text = if (active) NoteHelper.noteName(satbDisplayMidi(idx), uiState.noteNotation) else "—",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -217,9 +339,8 @@ fun LecternModeView(
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, ext.lineSubtle),
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .heightIn(min = 140.dp)
+                        .heightIn(min = 160.dp)
                 ) {
                     MelodyCanvasContent(
                         exercise = ex,
@@ -232,8 +353,10 @@ fun LecternModeView(
                         prepProgress = uiState.melodyPrepProgress,
                         coachSamples = uiState.coachSamples,
                         isPlaying = uiState.isPlaying,
+                        soundLevel = uiState.studioSoundLevel,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp)
                             .padding(16.dp)
                     )
                 }
@@ -247,6 +370,7 @@ fun LecternModeView(
             ) {
                 OutlinedButton(
                     onClick = { onStepPitch(-1) },
+                    enabled = !ex.isGuidedOnly,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
@@ -258,7 +382,7 @@ fun LecternModeView(
                 }
 
                 Button(
-                    onClick = onTogglePlay,
+                    onClick = if (uiState.routineWaitingForDirector) onContinueBriefing else onTogglePlay,
                     modifier = Modifier
                         .weight(1.4f)
                         .heightIn(min = 56.dp)
@@ -272,11 +396,19 @@ fun LecternModeView(
                 ) {
                     Icon(if (uiState.isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (uiState.isPlaying) "Parar" else "Empezar", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = when {
+                            uiState.isPlaying -> "Parar"
+                            uiState.routineWaitingForDirector -> "Iniciar fase"
+                            else -> "Empezar"
+                        },
+                        style = MaterialTheme.typography.titleMedium
+                    )
                 }
 
                 OutlinedButton(
                     onClick = { onStepPitch(1) },
+                    enabled = !ex.isGuidedOnly,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
@@ -289,17 +421,73 @@ fun LecternModeView(
             }
 
             if (!ex.isGuidedOnly) {
-                OutlinedButton(
-                    onClick = onPlayOnce,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("lectern_repeat_button"),
-                    shape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Repetir frase actual")
+                    OutlinedButton(
+                        onClick = onGiveReference,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("lectern_reference_button"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Nota", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onPlayOnce,
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("lectern_repeat_button"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Repetir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onReverseHere,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("lectern_reverse_button"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            if (uiState.currentDirection > 0) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Invertir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onToggleLockPitch,
+                        border = BorderStroke(1.dp, if (uiState.lockPitch) ext.accentAmber else ext.lineSubtle),
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .heightIn(min = 48.dp)
+                            .testTag("lectern_lock_button"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            if (uiState.lockPitch) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            contentDescription = null,
+                            tint = if (uiState.lockPitch) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (uiState.lockPitch) "Fijo" else "Fijar",
+                            color = if (uiState.lockPitch) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

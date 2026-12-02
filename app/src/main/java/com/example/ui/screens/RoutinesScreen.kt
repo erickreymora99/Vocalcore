@@ -2,9 +2,14 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,14 +68,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.SessionRecordEntity
 import com.example.model.ChoralCatalog
 import com.example.model.NoteHelper
@@ -79,6 +93,10 @@ import com.example.ui.VocalCorUiState
 import com.example.ui.theme.LocalVocalCorColors
 import com.example.ui.theme.SansFontFamily
 import com.example.ui.theme.SerifFontFamily
+import com.example.ui.theme.directionalBorder
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.tabular
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -168,6 +186,7 @@ fun RoutinesScreen(
                         itemsIndexed(uiState.customRoutines, key = { _, r -> r.id }) { idx, routine ->
                             RoutineProgramRow(
                                 programNumber = "P${idx + 1}",
+                                staggerIndex = idx,
                                 routine = routine,
                                 isCustom = true,
                                 sovtDurationSec = uiState.sovtDurationSec,
@@ -189,6 +208,7 @@ fun RoutinesScreen(
                     itemsIndexed(ChoralCatalog.routines, key = { _, r -> r.id }) { idx, routine ->
                         RoutineProgramRow(
                             programNumber = "0${idx + 1}",
+                            staggerIndex = idx,
                             routine = routine,
                             isCustom = false,
                             sovtDurationSec = uiState.sovtDurationSec,
@@ -205,7 +225,7 @@ fun RoutinesScreen(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, ext.lineSubtle),
+                    border = directionalBorder(),
                     modifier = Modifier
                         .weight(0.95f)
                         .fillMaxHeight()
@@ -251,6 +271,7 @@ fun RoutinesScreen(
                         itemsIndexed(uiState.customRoutines, key = { _, r -> r.id }) { idx, routine ->
                             RoutineProgramRow(
                                 programNumber = "P${idx + 1}",
+                                staggerIndex = idx,
                                 routine = routine,
                                 isCustom = true,
                                 sovtDurationSec = uiState.sovtDurationSec,
@@ -274,6 +295,7 @@ fun RoutinesScreen(
                     itemsIndexed(ChoralCatalog.routines, key = { _, r -> r.id }) { idx, routine ->
                         RoutineProgramRow(
                             programNumber = "0${idx + 1}",
+                            staggerIndex = idx,
                             routine = routine,
                             isCustom = false,
                             sovtDurationSec = uiState.sovtDurationSec,
@@ -309,6 +331,33 @@ private fun LibraryHeaderBlock(
 ) {
     val ext = LocalVocalCorColors.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (subTab == 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.90f),
+                                0.45f to Color.Black.copy(alpha = 0.55f),
+                                1.0f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.img_routines_hero),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Biblioteca",
@@ -393,6 +442,7 @@ private fun LibraryHeaderBlock(
 @Composable
 private fun RoutineProgramRow(
     programNumber: String,
+    staggerIndex: Int,
     routine: VocalRoutine,
     isCustom: Boolean,
     sovtDurationSec: Int,
@@ -405,15 +455,32 @@ private fun RoutineProgramRow(
     val ext = LocalVocalCorColors.current
     val mins = routine.estimatedMinutes(ChoralCatalog.exercises, sovtDurationSec)
     var expanded by rememberSaveable(routine.id) { mutableStateOf(false) }
+    val rowInteraction = remember { MutableInteractionSource() }
+    val startInteraction = remember { MutableInteractionSource() }
+    val entranceProgress = remember(routine.id) { Animatable(0f) }
+
+    LaunchedEffect(routine.id) {
+        delay((staggerIndex.coerceAtMost(5) * 45L))
+        entranceProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+        )
+    }
 
     Surface(
         onClick = onSelectForWideDetail,
+        interactionSource = rowInteraction,
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = entranceProgress.value
+                translationY = (1f - entranceProgress.value) * 18f
+            }
+            .pressScale(rowInteraction, 0.985f)
             .testTag("routine_card_${routine.id}"),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (selected) ext.accentAmber else ext.lineSubtle)
+        border = directionalBorder(accentColor = if (selected) ext.accentAmber else null)
     ) {
         Column(
             modifier = Modifier
@@ -558,8 +625,10 @@ private fun RoutineProgramRow(
 
                 Button(
                     onClick = onStart,
+                    interactionSource = startInteraction,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
+                        .pressScale(startInteraction)
                         .testTag("routine_start_${routine.id}"),
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -1025,7 +1094,7 @@ private fun StatPill(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.lineSubtle)
+        border = directionalBorder()
     ) {
         Column(
             modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
@@ -1037,7 +1106,7 @@ private fun StatPill(
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontFamily = SansFontFamily,
                     fontWeight = FontWeight.Bold
-                ),
+                ).tabular(),
                 color = accent
             )
             Text(

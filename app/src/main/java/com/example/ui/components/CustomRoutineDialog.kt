@@ -141,13 +141,15 @@ fun CustomRoutineDialog(
                         OutlinedButton(
                             onClick = {
                                 val nextIdx = (steps.size * 2) % ChoralCatalog.exercises.size
+                                val nextEx = ChoralCatalog.exercises[nextIdx]
                                 steps.add(
                                     RoutineStep(
                                         exerciseIndex = nextIdx,
                                         bpm = 92,
                                         steps = 6,
                                         mode = SweepDirection.UP_DOWN,
-                                        label = ChoralCatalog.exercises[nextIdx].name
+                                        label = nextEx.name,
+                                        durationSecOverride = if (nextEx.isGuidedOnly) nextEx.defaultGuidedSeconds else null
                                     )
                                 )
                             },
@@ -230,7 +232,10 @@ fun CustomRoutineDialog(
                                             onClick = {
                                                 steps[idx] = step.copy(
                                                     exerciseIndex = ex.index,
-                                                    label = ex.name
+                                                    label = ex.name,
+                                                    durationSecOverride = if (ex.isGuidedOnly) {
+                                                        step.durationSecOverride ?: ex.defaultGuidedSeconds
+                                                    } else null
                                                 )
                                                 exMenuOpen = false
                                             }
@@ -239,13 +244,14 @@ fun CustomRoutineDialog(
                                 }
                             }
 
+                            val selectedEx = ChoralCatalog.exercises[step.exerciseIndex]
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 StepNumericControl(
-                                    label = "BPM",
+                                    label = if (selectedEx.isGuidedOnly) "Pulso" else "BPM",
                                     valueText = "${step.bpm}",
                                     onMinus = {
                                         steps[idx] = step.copy(bpm = (step.bpm - 4).coerceAtLeast(56))
@@ -255,27 +261,50 @@ fun CustomRoutineDialog(
                                     },
                                     tagPrefix = "custom_step_bpm_$idx"
                                 )
-                                StepNumericControl(
-                                    label = "Modul.",
-                                    valueText = "${step.steps}",
-                                    onMinus = {
-                                        steps[idx] = step.copy(steps = (step.steps - 1).coerceAtLeast(2))
-                                    },
-                                    onPlus = {
-                                        steps[idx] = step.copy(steps = (step.steps + 1).coerceAtMost(14))
-                                    },
-                                    tagPrefix = "custom_step_count_$idx"
-                                )
+                                if (selectedEx.isGuidedOnly) {
+                                    val durSec = (step.durationSecOverride ?: selectedEx.defaultGuidedSeconds).coerceIn(20, 90)
+                                    StepNumericControl(
+                                        label = "Durac.",
+                                        valueText = "${durSec}s",
+                                        onMinus = {
+                                            steps[idx] = step.copy(durationSecOverride = (durSec - 5).coerceAtLeast(20))
+                                        },
+                                        onPlus = {
+                                            steps[idx] = step.copy(durationSecOverride = (durSec + 5).coerceAtMost(90))
+                                        },
+                                        tagPrefix = "custom_step_count_$idx"
+                                    )
+                                } else {
+                                    StepNumericControl(
+                                        label = "Modul.",
+                                        valueText = "${step.steps}",
+                                        onMinus = {
+                                            steps[idx] = step.copy(steps = (step.steps - 1).coerceAtLeast(2))
+                                        },
+                                        onPlus = {
+                                            steps[idx] = step.copy(steps = (step.steps + 1).coerceAtMost(14))
+                                        },
+                                        tagPrefix = "custom_step_count_$idx"
+                                    )
+                                }
                             }
 
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                SweepDirection.entries.forEachIndexed { dIdx, dir ->
-                                    SegmentedButton(
-                                        selected = step.mode == dir,
-                                        onClick = { steps[idx] = step.copy(mode = dir) },
-                                        shape = SegmentedButtonDefaults.itemShape(dIdx, SweepDirection.entries.size)
-                                    ) {
-                                        Text(dir.label, maxLines = 1)
+                            if (selectedEx.isGuidedOnly) {
+                                Text(
+                                    text = "Fase guiada por tiempo y respiración (sin transposición)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.inkSecondary
+                                )
+                            } else {
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    SweepDirection.entries.forEachIndexed { dIdx, dir ->
+                                        SegmentedButton(
+                                            selected = step.mode == dir,
+                                            onClick = { steps[idx] = step.copy(mode = dir) },
+                                            shape = SegmentedButtonDefaults.itemShape(dIdx, SweepDirection.entries.size)
+                                        ) {
+                                            Text(dir.label, maxLines = 1)
+                                        }
                                     }
                                 }
                             }

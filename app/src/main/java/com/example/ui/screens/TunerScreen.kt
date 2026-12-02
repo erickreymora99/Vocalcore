@@ -2,9 +2,16 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,11 +62,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -82,8 +92,15 @@ import com.example.ui.theme.LocalVocalCorColors
 import com.example.ui.theme.NoteHeroStyle
 import com.example.ui.theme.SansFontFamily
 import com.example.ui.theme.SerifFontFamily
+import com.example.ui.theme.directionalBorder
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.tabular
+import kotlinx.coroutines.delay
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun TunerScreen(
@@ -185,7 +202,7 @@ fun TunerScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (active) ext.lineAccessible else ext.lineSubtle),
+                            border = directionalBorder(accentColor = if (active) ext.lineAccessible else null),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -229,7 +246,7 @@ fun TunerScreen(
                                             )
                                             Text(
                                                 text = "$targetHz Hz · La4 ${uiState.a4Hz} Hz",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily).tabular(),
                                                 color = ext.inkSecondary
                                             )
                                         }
@@ -321,7 +338,7 @@ fun TunerScreen(
                                                 style = MaterialTheme.typography.headlineMedium.copy(
                                                     fontFamily = JetBrainsMonoFontFamily,
                                                     fontWeight = FontWeight.Bold
-                                                ),
+                                                ).tabular(),
                                                 color = centsColor
                                             )
                                         } else {
@@ -329,17 +346,28 @@ fun TunerScreen(
                                                 text = "±${uiState.tunerToleranceCents} c",
                                                 style = MaterialTheme.typography.titleLarge.copy(
                                                     fontFamily = JetBrainsMonoFontFamily
-                                                ),
+                                                ).tabular(),
                                                 color = ext.inkSecondary
                                             )
                                         }
                                         Text(
                                             text = "Tolerancia ±${uiState.tunerToleranceCents} c",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelMedium.tabular(),
                                             color = ext.inkSecondary
                                         )
                                     }
                                 }
+
+                                // Semicircular analog ±50 cents needle gauge with steady lock-in glow
+                                TunerArcGauge(
+                                    cents = if (active && !hideLiveFeedback) detectedCents else null,
+                                    toleranceCents = uiState.tunerToleranceCents,
+                                    active = active && !hideLiveFeedback,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(104.dp)
+                                        .testTag("tuner_analog_arc_gauge")
+                                )
 
                                 // Measurement confidence badge — ONLY shown when not HIGH
                                 AnimatedVisibility(visible = active && uiState.tunerConfidence != TunerConfidence.HIGH) {
@@ -389,7 +417,7 @@ fun TunerScreen(
                                             } ?: "—"
                                             Text(
                                                 text = accStr,
-                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFontFamily).tabular(),
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
@@ -413,7 +441,7 @@ fun TunerScreen(
                                             }
                                             Text(
                                                 text = driftStr,
-                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFontFamily).tabular(),
                                                 color = when {
                                                     driftVal == null -> MaterialTheme.colorScheme.onSurface
                                                     abs(driftVal) <= uiState.tunerToleranceCents -> ext.inTune
@@ -522,7 +550,7 @@ fun TunerScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, ext.lineSubtle),
+                            border = directionalBorder(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -621,37 +649,73 @@ fun TunerScreen(
                                         )
                                     }
                                 }
+                                val micInteraction = remember { MutableInteractionSource() }
+                                val hearInteraction = remember { MutableInteractionSource() }
+                                val animatedVu by animateFloatAsState(
+                                    targetValue = if (uiState.tunerMicActive || uiState.tunerDemoActive) {
+                                        uiState.tunerVuLevel.coerceIn(0f, 1f)
+                                    } else 0f,
+                                    animationSpec = tween(75),
+                                    label = "tunerMicVuHalo"
+                                )
+                                val micRingColor = if (uiState.tunerMicActive) ext.outOfTune else ext.accentAmber
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Button(
-                                        onClick = onToggleMic,
+                                    Box(
                                         modifier = Modifier
                                             .weight(1.4f)
-                                            .heightIn(min = 52.dp)
-                                            .testTag("tuner_mic_button"),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = if (uiState.tunerMicActive) {
-                                            ButtonDefaults.buttonColors(containerColor = ext.outOfTune, contentColor = Color.White)
-                                        } else {
-                                            ButtonDefaults.buttonColors(containerColor = ext.accentAmber, contentColor = ext.onAccentAmber)
-                                        }
+                                            .drawBehind {
+                                                if (animatedVu > 0.02f) {
+                                                    for (ring in 1..2) {
+                                                        val pad = (ring * 5f) + animatedVu * (ring * 7f)
+                                                        val alpha = (0.34f / ring) * (0.35f + animatedVu * 0.65f)
+                                                        drawRoundRect(
+                                                            color = micRingColor.copy(alpha = alpha),
+                                                            topLeft = Offset(-pad, -pad),
+                                                            size = Size(size.width + pad * 2f, size.height + pad * 2f),
+                                                            cornerRadius = CornerRadius(8.dp.toPx() + pad, 8.dp.toPx() + pad),
+                                                            style = Stroke(width = 2.2f)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                     ) {
-                                        Icon(
-                                            imageVector = if (uiState.tunerMicActive) Icons.Filled.MicOff else Icons.Filled.Mic,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(if (uiState.tunerMicActive) "Detener" else "Micrófono")
+                                        Button(
+                                            onClick = onToggleMic,
+                                            interactionSource = micInteraction,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 52.dp)
+                                                .pressScale(micInteraction)
+                                                .testTag("tuner_mic_button"),
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = if (uiState.tunerMicActive) {
+                                                ButtonDefaults.buttonColors(containerColor = ext.outOfTune, contentColor = Color.White)
+                                            } else {
+                                                ButtonDefaults.buttonColors(containerColor = ext.accentAmber, contentColor = ext.onAccentAmber)
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (uiState.tunerMicActive) Icons.Filled.MicOff else Icons.Filled.Mic,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(if (uiState.tunerMicActive) "Detener" else "Micrófono")
+                                        }
                                     }
 
                                     OutlinedButton(
                                         onClick = onHearTarget,
+                                        interactionSource = hearInteraction,
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 52.dp)
+                                            .pressScale(hearInteraction)
                                             .testTag("tuner_hear_button"),
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
@@ -1198,6 +1262,143 @@ private fun PitchTimeTraceCanvas(
             drawCircle(color = dotColor.copy(alpha = 0.25f), radius = 10f, center = activePt)
             drawCircle(color = dotColor, radius = 5f, center = activePt)
         }
+    }
+}
+
+@Composable
+private fun TunerArcGauge(
+    cents: Float?,
+    toleranceCents: Int,
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalVocalCorColors.current
+    val tol = toleranceCents.toFloat()
+    val inTuneNow = active && cents != null && abs(cents) <= tol
+    val clampedCents = if (active && cents != null) cents.coerceIn(-50f, 50f) else 0f
+
+    val needleCents by animateFloatAsState(
+        targetValue = clampedCents,
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "tunerNeedleCents"
+    )
+
+    val lockGlow = remember { Animatable(0f) }
+    LaunchedEffect(inTuneNow) {
+        if (inTuneNow) {
+            delay(400L)
+            lockGlow.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+            lockGlow.animateTo(0.45f, tween(340, easing = FastOutSlowInEasing))
+        } else {
+            lockGlow.animateTo(0f, tween(160))
+        }
+    }
+
+    val arcTrackColor = ext.lineSubtle
+    val tickColor = ext.inkSecondary
+    val inTuneColor = ext.inTune
+    val accentColor = ext.accentAmber
+    val outColor = ext.outOfTune
+    val inkColor = MaterialTheme.colorScheme.onSurface
+
+    Canvas(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(ext.surfaceHigh.copy(alpha = 0.42f))
+    ) {
+        val w = size.width
+        val h = size.height
+        val radius = minOf(w * 0.44f, h * 0.88f)
+        val pivot = Offset(w / 2f, h * 0.90f)
+        val startDeg = 205f
+        val sweepDeg = 130f
+
+        // Base semicircular track (-50c to +50c)
+        drawArc(
+            color = arcTrackColor.copy(alpha = 0.7f),
+            startAngle = startDeg,
+            sweepAngle = sweepDeg,
+            useCenter = false,
+            topLeft = Offset(pivot.x - radius, pivot.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = 6f, cap = StrokeCap.Round)
+        )
+
+        // Tolerance green center arc
+        val tolFrac = (tol / 50f).coerceIn(0.08f, 0.7f)
+        val tolSweep = sweepDeg * tolFrac
+        val tolStart = 270f - tolSweep / 2f
+        val glow = lockGlow.value
+        if (glow > 0.02f) {
+            drawArc(
+                color = inTuneColor.copy(alpha = 0.35f * glow),
+                startAngle = tolStart - 3f,
+                sweepAngle = tolSweep + 6f,
+                useCenter = false,
+                topLeft = Offset(pivot.x - radius, pivot.y - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(width = 16f, cap = StrokeCap.Round)
+            )
+        }
+        drawArc(
+            color = inTuneColor.copy(alpha = 0.85f),
+            startAngle = tolStart,
+            sweepAngle = tolSweep,
+            useCenter = false,
+            topLeft = Offset(pivot.x - radius, pivot.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = 7f, cap = StrokeCap.Round)
+        )
+
+        // Precision tick marks every 10 cents
+        for (cMark in -50..50 step 10) {
+            val frac = (cMark + 50f) / 100f
+            val deg = startDeg + sweepDeg * frac
+            val rad = deg * (PI.toFloat() / 180f)
+            val isMajor = cMark == 0 || abs(cMark) == 50 || abs(cMark) == 20
+            val innerR = radius - if (isMajor) 14f else 9f
+            val outerR = radius + if (cMark == 0) 6f else 2f
+            drawLine(
+                color = if (cMark == 0) inTuneColor else tickColor.copy(alpha = if (isMajor) 0.75f else 0.42f),
+                start = Offset(pivot.x + cos(rad) * innerR, pivot.y + sin(rad) * innerR),
+                end = Offset(pivot.x + cos(rad) * outerR, pivot.y + sin(rad) * outerR),
+                strokeWidth = if (cMark == 0) 3.2f else if (isMajor) 2f else 1.2f,
+                cap = StrokeCap.Round
+            )
+        }
+
+        // Tapered spring-damped needle
+        val needleColor = when {
+            !active || cents == null -> tickColor.copy(alpha = 0.45f)
+            abs(needleCents) <= tol -> inTuneColor
+            abs(needleCents) <= 35f -> accentColor
+            else -> outColor
+        }
+        val needleFrac = ((needleCents + 50f) / 100f).coerceIn(0f, 1f)
+        val needleDeg = startDeg + sweepDeg * needleFrac
+        val needleRad = needleDeg * (PI.toFloat() / 180f)
+        val tipR = radius - 10f
+        val tip = Offset(pivot.x + cos(needleRad) * tipR, pivot.y + sin(needleRad) * tipR)
+
+        drawLine(
+            color = needleColor.copy(alpha = 0.22f),
+            start = pivot,
+            end = tip,
+            strokeWidth = 9f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = needleColor,
+            start = pivot,
+            end = tip,
+            strokeWidth = 4f,
+            cap = StrokeCap.Round
+        )
+        drawCircle(color = inkColor, radius = 7.5f, center = pivot)
+        drawCircle(color = needleColor, radius = 4f, center = pivot)
     }
 }
 

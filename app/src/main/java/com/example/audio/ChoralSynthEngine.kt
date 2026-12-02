@@ -69,19 +69,26 @@ class ChoralSynthEngine {
         val consonantPrefix: PrefixType = PrefixType.NONE
     ) {
         AA(710.0, 5.2, 0.74f, 1140.0, 6.0, 0.44f, 2650.0, 7.5, 0.14f, 3420.0, 8.2, 0.06f, 4350.0, 8.5, 0.025f, 0.030f),
+        EE(395.0, 5.2, 0.72f, 1880.0, 6.2, 0.38f, 2580.0, 7.4, 0.14f, 3440.0, 8.2, 0.055f, 4350.0, 8.5, 0.022f, 0.030f),
         OO(425.0, 5.4, 0.78f, 785.0, 6.2, 0.34f, 2520.0, 7.4, 0.11f, 3360.0, 8.0, 0.045f, 4250.0, 8.5, 0.020f, 0.028f),
         UU(315.0, 5.6, 0.82f, 835.0, 6.4, 0.28f, 2460.0, 7.4, 0.09f, 3300.0, 8.2, 0.040f, 4200.0, 8.6, 0.018f, 0.036f),
         II(295.0, 5.4, 0.70f, 2060.0, 6.4, 0.36f, 2820.0, 7.6, 0.14f, 3550.0, 8.4, 0.060f, 4450.0, 8.6, 0.025f, 0.032f),
         NASAL(280.0, 5.0, 0.72f, 1180.0, 5.6, 0.22f, 2480.0, 7.2, 0.08f, 3260.0, 8.0, 0.030f, 4150.0, 8.5, 0.015f, 0.022f),
+        MMM(260.0, 5.0, 0.74f, 1080.0, 5.6, 0.20f, 2400.0, 7.2, 0.07f, 3220.0, 8.0, 0.025f, 4100.0, 8.5, 0.012f, 0.020f, consonantPrefix = PrefixType.NASAL),
+        VVV(305.0, 5.4, 0.74f, 920.0, 6.0, 0.24f, 2420.0, 7.2, 0.08f, 3250.0, 8.0, 0.030f, 4120.0, 8.5, 0.015f, 0.056f, consonantPrefix = PrefixType.FRICATIVE_V),
+        ZZZ(325.0, 5.4, 0.72f, 1480.0, 6.2, 0.26f, 2600.0, 7.4, 0.10f, 3360.0, 8.2, 0.045f, 4250.0, 8.5, 0.022f, 0.064f, consonantPrefix = PrefixType.FRICATIVE_Z),
         MING(415.0, 5.2, 0.76f, 820.0, 6.0, 0.34f, 2540.0, 7.4, 0.11f, 3360.0, 8.0, 0.045f, 4260.0, 8.5, 0.020f, 0.028f, consonantPrefix = PrefixType.NASAL),
+        NGA(690.0, 5.2, 0.74f, 1180.0, 6.0, 0.42f, 2620.0, 7.4, 0.13f, 3390.0, 8.2, 0.055f, 4320.0, 8.5, 0.024f, 0.030f, consonantPrefix = PrefixType.NASAL),
         VI(295.0, 5.4, 0.70f, 2060.0, 6.4, 0.36f, 2820.0, 7.6, 0.14f, 3550.0, 8.4, 0.060f, 4450.0, 8.6, 0.025f, 0.032f, consonantPrefix = PrefixType.FRICATIVE_V),
         VA(710.0, 5.2, 0.74f, 1140.0, 6.0, 0.44f, 2650.0, 7.5, 0.14f, 3420.0, 8.2, 0.060f, 4350.0, 8.5, 0.025f, 0.030f, consonantPrefix = PrefixType.FRICATIVE_V),
+        ZA(710.0, 5.2, 0.74f, 1140.0, 6.0, 0.44f, 2650.0, 7.5, 0.14f, 3420.0, 8.2, 0.060f, 4350.0, 8.5, 0.025f, 0.048f, consonantPrefix = PrefixType.FRICATIVE_Z),
         HA(710.0, 5.2, 0.74f, 1140.0, 6.0, 0.44f, 2650.0, 7.5, 0.14f, 3420.0, 8.2, 0.060f, 4350.0, 8.5, 0.025f, 0.038f, consonantPrefix = PrefixType.BREATH_H),
         NU(315.0, 5.6, 0.82f, 835.0, 6.4, 0.28f, 2460.0, 7.4, 0.09f, 3300.0, 8.2, 0.040f, 4200.0, 8.6, 0.018f, 0.034f, consonantPrefix = PrefixType.NASAL),
+        MU(315.0, 5.6, 0.82f, 835.0, 6.4, 0.28f, 2460.0, 7.4, 0.09f, 3300.0, 8.2, 0.040f, 4200.0, 8.6, 0.018f, 0.034f, consonantPrefix = PrefixType.NASAL),
         TRILL(320.0, 5.0, 0.72f, 1110.0, 5.6, 0.24f, 2500.0, 7.2, 0.08f, 3260.0, 8.0, 0.030f, 4150.0, 8.5, 0.015f, 0.046f, flutterHz = 22.0)
     }
 
-    private enum class PrefixType { NONE, NASAL, FRICATIVE_V, BREATH_H }
+    private enum class PrefixType { NONE, NASAL, FRICATIVE_V, FRICATIVE_Z, BREATH_H }
 
     private class BiquadBandpass(sampleRate: Int, freqHz: Double, q: Double) {
         val b0: Float
@@ -132,6 +139,10 @@ class ChoralSynthEngine {
         val glideDurationSamples: Long,
         val customReleaseSamples: Double,
         val isBreathPulse: Boolean,
+        val isFricativeNoise: Boolean,
+        val isShFricative: Boolean,
+        val isMetronomeClick: Boolean,
+        val isWithAirCue: Boolean,
         val timbre: TimbreType,
         val isPad: Boolean,
         val pianoZone: Int,
@@ -188,6 +199,11 @@ class ChoralSynthEngine {
     private val highFormantBank: Map<VowelFormant, FormantFilterBank> = VowelFormant.entries.associateWith {
         FormantFilterBank(sampleRate, it, registerScale = 1.06)
     }
+    // Resonant sibilant bandpass filters for realistic /s/ and /sh/ breathing cues
+    private val fricSFilter1 = BiquadBandpass(sampleRate, 5950.0, 1.9)
+    private val fricSFilter2 = BiquadBandpass(sampleRate, 6950.0, 2.2)
+    private val fricShFilter1 = BiquadBandpass(sampleRate, 2650.0, 1.8)
+    private val fricShFilter2 = BiquadBandpass(sampleRate, 3280.0, 2.1)
 
     // Physical Piano wavetables (strictly integer harmonics so cycle wrap-around is 100% click-free;
     // realistic string inharmonicity comes from slight phase-step stretch across coupled strings)
@@ -246,6 +262,12 @@ class ChoralSynthEngine {
     @Volatile
     private var wideStereoChoir: Boolean = true
 
+    @Volatile
+    private var bluetoothSpeakerMode: Boolean = false
+
+    @Volatile
+    private var monoSpeakerMode: Boolean = false
+
     private var audioThread: Thread? = null
     private var audioTrack: AudioTrack? = null
 
@@ -299,15 +321,23 @@ class ChoralSynthEngine {
 
     private fun formantForSyllable(syllable: String): VowelFormant {
         return when (syllable.trim().uppercase()) {
-            "OO", "OH", "NO" -> VowelFormant.OO
-            "UU" -> VowelFormant.UU
+            "OO", "OH", "NO", "O" -> VowelFormant.OO
+            "EE", "E" -> VowelFormant.EE
+            "II", "I" -> VowelFormant.II
+            "UU", "U" -> VowelFormant.UU
             "NU" -> VowelFormant.NU
+            "MU" -> VowelFormant.MU
             "VI" -> VowelFormant.VI
             "VA" -> VowelFormant.VA
+            "VVV" -> VowelFormant.VVV
+            "ZA" -> VowelFormant.ZA
+            "ZZZ" -> VowelFormant.ZZZ
             "HA" -> VowelFormant.HA
             "BRRR", "RRR" -> VowelFormant.TRILL
             "MING" -> VowelFormant.MING
-            "NG", "MM" -> VowelFormant.NASAL
+            "NGA" -> VowelFormant.NGA
+            "MMM" -> VowelFormant.MMM
+            "NG", "MM", "M" -> VowelFormant.NASAL
             else -> VowelFormant.AA
         }
     }
@@ -337,6 +367,46 @@ class ChoralSynthEngine {
 
     fun setWideStereoChoir(enabled: Boolean) {
         wideStereoChoir = enabled
+    }
+
+    fun setBluetoothSpeakerMode(enabled: Boolean) {
+        bluetoothSpeakerMode = enabled
+    }
+
+    fun setMonoSpeakerMode(enabled: Boolean) {
+        monoSpeakerMode = enabled
+    }
+
+    /**
+     * Sub-audible low-level wake-up carrier (~ -50 dBFS) emitted just before count-in beat 1
+     * so Bluetooth A2DP speakers open their amplifier/DAC without clipping the first click.
+     */
+    fun triggerBluetoothWarmup(durationSec: Float = 0.24f) {
+        ensureStarted()
+        val now = totalSamples.get()
+        val dur = (durationSec * sampleRate).toLong().coerceAtLeast(sampleRate / 12L)
+        eventQueue.add(
+            SynthEvent.AddVoice(
+                buildVoice(
+                    keyId = null,
+                    isSequence = true,
+                    midi = 54,
+                    freq = 185.0,
+                    timbre = TimbreType.RHODES,
+                    isPad = true,
+                    formant = VowelFormant.OO,
+                    isHigh = false,
+                    panL = 1f,
+                    panR = 1f,
+                    startSample = now,
+                    durationSamples = dur,
+                    peakGain = 0.0032f,
+                    zone = null,
+                    initPhase = 0.0,
+                    customReleaseSamples = 0.04 * sampleRate.toDouble()
+                )
+            )
+        )
     }
 
     @Synchronized
@@ -421,9 +491,9 @@ class ChoralSynthEngine {
         } else 0L
         val customRelSamples = if (releaseSec > 0f) releaseSec.toDouble() * sampleRate.toDouble() else -1.0
         val initPhase = ((midi * 293) % TABLE_SIZE).toDouble()
-        val pan = stereoPan.coerceIn(-0.85f, 0.85f)
-        val panL = sqrt(((1f - pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
-        val panR = sqrt(((1f + pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
+        val pan = if (monoSpeakerMode) 0f else stereoPan.coerceIn(-0.85f, 0.85f)
+        val panL = if (monoSpeakerMode) 1f else sqrt(((1f - pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
+        val panR = if (monoSpeakerMode) 1f else sqrt(((1f + pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
         val formant = formantForSyllable(syllable)
         val isHigh = freq >= 230.0
 
@@ -538,20 +608,20 @@ class ChoralSynthEngine {
     }
 
     /**
-     * Tactile soft air/wood pulse during "Respira 1 · 2" so pulse continuity never breaks.
+     * Tactile soft wood cue for Inhale / Hold / Rest beats during guided breathing.
      */
-    fun playBreathCue(delaySec: Float, durationSec: Float = 0.085f, accent: Boolean = false) {
+    fun playBreathPhaseTick(delaySec: Float, accent: Boolean = false) {
         ensureStarted()
         val now = totalSamples.get()
         val start = now + (delaySec * sampleRate).toLong().coerceAtLeast(0L)
-        val dur = (durationSec * sampleRate).toLong().coerceAtLeast(sampleRate / 40L)
+        val dur = (0.040f * sampleRate).toLong().coerceAtLeast(sampleRate / 60L)
         eventQueue.add(
             SynthEvent.AddVoice(
                 buildVoice(
                     keyId = null,
                     isSequence = true,
-                    midi = 69,
-                    freq = if (accent) 520.0 else 410.0,
+                    midi = if (accent) 74 else 70,
+                    freq = if (accent) 590.0 else 440.0,
                     timbre = TimbreType.RHODES,
                     isPad = true,
                     formant = VowelFormant.HA,
@@ -560,10 +630,10 @@ class ChoralSynthEngine {
                     panR = 1f,
                     startSample = start,
                     durationSamples = dur,
-                    peakGain = if (accent) 0.042f else 0.028f,
+                    peakGain = if (accent) 0.085f else 0.055f,
                     zone = null,
                     initPhase = 0.0,
-                    customReleaseSamples = 0.14 * sampleRate.toDouble(),
+                    customReleaseSamples = 0.05 * sampleRate.toDouble(),
                     isBreathPulse = true
                 )
             )
@@ -571,31 +641,116 @@ class ChoralSynthEngine {
     }
 
     /**
+     * Real acoustic bandpass-filtered white noise synthesizing clean /s/ (~6.2 kHz) and /ʃ/ (~2.9 kHz)
+     * sibilants for Phase 2 breath pacing over phone speakers and Bluetooth PA systems.
+     */
+    fun playBreathFricative(
+        delaySec: Float,
+        durationSec: Float,
+        isSh: Boolean,
+        accent: Boolean = false
+    ) {
+        ensureStarted()
+        val now = totalSamples.get()
+        val start = now + (delaySec * sampleRate).toLong().coerceAtLeast(0L)
+        val dur = (durationSec * sampleRate).toLong().coerceAtLeast(sampleRate / 20L)
+        val gain = when {
+            isSh -> 0.48f
+            accent -> 0.42f
+            else -> 0.34f
+        }
+        eventQueue.add(
+            SynthEvent.AddVoice(
+                buildVoice(
+                    keyId = null,
+                    isSequence = true,
+                    midi = 69,
+                    freq = if (isSh) 2900.0 else 6400.0,
+                    timbre = TimbreType.CHOIR_VOICE,
+                    isPad = true,
+                    formant = VowelFormant.HA,
+                    isHigh = true,
+                    panL = 1f,
+                    panR = 1f,
+                    startSample = start,
+                    durationSamples = dur,
+                    peakGain = gain,
+                    zone = null,
+                    initPhase = 0.0,
+                    customReleaseSamples = 0.075 * sampleRate.toDouble(),
+                    isFricativeNoise = true,
+                    isShFricative = isSh
+                )
+            )
+        )
+    }
+
+    fun playBreathCue(delaySec: Float, durationSec: Float = 0.085f, accent: Boolean = false) {
+        playBreathFricative(delaySec = delaySec, durationSec = durationSec, isSh = accent, accent = accent)
+    }
+
+    /**
+     * Warm acoustic rosewood/walnut clave metronome for crisp count-in (4 beats) and transitions (2 beats).
+     */
+    fun playMetronomeClick(delaySec: Float, accent: Boolean = false, withAirCue: Boolean = false) {
+        ensureStarted()
+        val now = totalSamples.get()
+        val start = now + (delaySec * sampleRate).toLong().coerceAtLeast(0L)
+        val dur = (0.048f * sampleRate).toLong().coerceAtLeast(sampleRate / 60L)
+        eventQueue.add(
+            SynthEvent.AddVoice(
+                buildVoice(
+                    keyId = null,
+                    isSequence = true,
+                    midi = if (accent) 82 else 77,
+                    freq = if (accent) 980.0 else 730.0,
+                    timbre = TimbreType.RHODES,
+                    isPad = true,
+                    formant = VowelFormant.HA,
+                    isHigh = true,
+                    panL = 1f,
+                    panR = 1f,
+                    startSample = start,
+                    durationSamples = dur,
+                    peakGain = if (accent) 0.165f else 0.115f,
+                    zone = null,
+                    initPhase = 0.0,
+                    customReleaseSamples = 0.06 * sampleRate.toDouble(),
+                    isBreathPulse = false,
+                    isMetronomeClick = true,
+                    isWithAirCue = withAirCue
+                )
+            )
+        )
+    }
+
+    /**
      * Delicate tuning-fork welcome bloom calibrated to user's A4 Hz.
+     * Uses 0.22s startup offset so AudioTrack buffers settle before the chime attack.
      */
     fun playWelcomeChime(a4Hz: Int) {
         ensureStarted()
         val notes = listOf(
-            Triple(69, 0.05f, 0.054f),  // A4 tuning fork core
-            Triple(76, 0.13f, 0.036f),  // E5 pure fifth harmonic
-            Triple(81, 0.21f, 0.028f)   // A5 crystalline octave overtone
+            Triple(69, 0.22f, 0.145f), // A4 tuning fork core
+            Triple(76, 0.34f, 0.095f), // E5 pure fifth harmonic
+            Triple(81, 0.46f, 0.075f)  // A5 crystalline octave overtone
         )
         notes.forEachIndexed { idx, (midi, delay, gain) ->
             val pan = when (idx) {
                 0 -> 0f
-                1 -> -0.24f
-                else -> 0.24f
+                1 -> -0.26f
+                else -> 0.26f
             }
             playScheduledTone(
                 midi = midi,
                 delaySec = delay,
-                durationSec = 0.72f - idx * 0.08f,
+                durationSec = 0.85f - idx * 0.10f,
                 volume = gain,
                 a4Hz = a4Hz,
                 timbre = TimbreType.RHODES,
                 isPad = idx > 0,
                 stereoPan = pan,
-                releaseSec = 1.20f
+                releaseSec = 1.35f
             )
         }
     }
@@ -705,7 +860,11 @@ class ChoralSynthEngine {
         glideFromFreq: Double = freq,
         glideSamples: Long = 0L,
         customReleaseSamples: Double = -1.0,
-        isBreathPulse: Boolean = false
+        isBreathPulse: Boolean = false,
+        isFricativeNoise: Boolean = false,
+        isShFricative: Boolean = false,
+        isMetronomeClick: Boolean = false,
+        isWithAirCue: Boolean = false
     ): ActiveVoice {
         val sf2Step = if (zone != null) {
             val rootFreq = 440.0 * 2.0.pow((zone.rootMidi - 69) / 12.0)
@@ -724,6 +883,10 @@ class ChoralSynthEngine {
             glideDurationSamples = glideSamples,
             customReleaseSamples = customReleaseSamples,
             isBreathPulse = isBreathPulse,
+            isFricativeNoise = isFricativeNoise,
+            isShFricative = isShFricative,
+            isMetronomeClick = isMetronomeClick,
+            isWithAirCue = isWithAirCue,
             timbre = timbre,
             isPad = isPad,
             pianoZone = pianoZoneForFreq(freq),
@@ -1029,27 +1192,86 @@ class ChoralSynthEngine {
                         v.freqHz
                     }
 
-                    // 0. Gentle filtered breath pulse cue ("Respira 1 · 2")
-                    if (v.isBreathPulse) {
+                    // 0. Acoustic woodblock metronome click (4-beat start & 2-beat transition)
+                    if (v.isMetronomeClick) {
+                        var p1 = v.phase1
+                        var p2 = v.phase2
                         var lp = v.lpState
                         var hp = v.breathHpState
-                        var kp = v.knockPhase
-                        val knockStep = (effFreq * TWO_PI) / srD
+                        val step1 = (effFreq * TWO_PI) / srD
+                        val step2 = (effFreq * 2.46 * TWO_PI) / srD
+                        val tauBody = 0.015 * srD
+                        val tauOver = 0.0055 * srD
+                        val tauAir = 0.055 * srD
+                        for (s in firstSampleOffset until blockLen) {
+                            gain += gainStep
+                            val sampleAge = (blockSample + s - v.startSample).toDouble().coerceAtLeast(0.0)
+                            val envBody = exp(-sampleAge / tauBody).toFloat()
+                            val envOver = exp(-sampleAge / tauOver).toFloat()
+                            val body = sin(p1).toFloat() * 0.78f * envBody +
+                                sin(p2).toFloat() * 0.34f * envOver
+                            val air = if (v.isWithAirCue) {
+                                rngState = rngState * 1664525 + 1013904223
+                                val white = ((rngState shr 16) and 0x7FFF) / 16384f - 1.0f
+                                lp += 0.20f * (white - lp)
+                                hp += 0.045f * (lp - hp)
+                                (lp - hp) * 0.24f * exp(-sampleAge / tauAir).toFloat()
+                            } else 0f
+                            p1 += step1
+                            p2 += step2
+                            val out = (body + air) * v.peakGain
+                            mixBufL[offset + s] += out * v.panGainL
+                            mixBufR[offset + s] += out * v.panGainR
+                        }
+                        v.phase1 = p1
+                        v.phase2 = p2
+                        v.lpState = lp
+                        v.breathHpState = hp
+                        v.currentGain = targetGain
+                        idx--
+                        continue
+                    }
+
+                    // 0b. Bandpass-filtered sibilant /s/ and /sh/ fricative DSP (Phase 2 Breath Flow)
+                    if (v.isFricativeNoise) {
+                        val bp1 = if (v.isShFricative) fricShFilter1 else fricSFilter1
+                        val bp2 = if (v.isShFricative) fricShFilter2 else fricSFilter2
+                        var f1z1 = v.f1z1; var f1z2 = v.f1z2
+                        var f2z1 = v.f2z1; var f2z2 = v.f2z2
                         for (s in firstSampleOffset until blockLen) {
                             gain += gainStep
                             rngState = rngState * 1664525 + 1013904223
                             val white = ((rngState shr 16) and 0x7FFF) / 16384f - 1.0f
-                            lp += 0.18f * (white - lp)
-                            hp += 0.045f * (lp - hp)
-                            val airy = lp - hp
-                            val wood = sin(kp).toFloat() * 0.22f * exp(-elapsedMid / (0.018 * srD)).toFloat()
-                            kp += knockStep
-                            val out = (airy * 0.85f + wood) * gain
+                            val y1 = bp1.b0 * white + f1z1
+                            f1z1 = -bp1.a1 * y1 + f1z2
+                            f1z2 = -bp1.b0 * white - bp1.a2 * y1
+                            val y2 = bp2.b0 * white + f2z1
+                            f2z1 = -bp2.a1 * y2 + f2z2
+                            f2z2 = -bp2.b0 * white - bp2.a2 * y2
+                            val out = (y1 * 0.56f + y2 * 0.44f) * gain
                             mixBufL[offset + s] += out * v.panGainL
                             mixBufR[offset + s] += out * v.panGainR
                         }
-                        v.lpState = lp
-                        v.breathHpState = hp
+                        v.f1z1 = f1z1; v.f1z2 = f1z2
+                        v.f2z1 = f2z1; v.f2z2 = f2z2
+                        v.currentGain = targetGain
+                        idx--
+                        continue
+                    }
+
+                    // 0c. Gentle muted wood tick for Inhale / Hold / Rest beats
+                    if (v.isBreathPulse) {
+                        var kp = v.knockPhase
+                        val knockStep = (effFreq * TWO_PI) / srD
+                        for (s in firstSampleOffset until blockLen) {
+                            gain += gainStep
+                            val sampleAge = (blockSample + s - v.startSample).toDouble().coerceAtLeast(0.0)
+                            val wood = sin(kp).toFloat() * exp(-sampleAge / (0.014 * srD)).toFloat()
+                            kp += knockStep
+                            val out = wood * gain
+                            mixBufL[offset + s] += out * v.panGainL
+                            mixBufR[offset + s] += out * v.panGainR
+                        }
                         v.knockPhase = kp
                         v.currentGain = targetGain
                         idx--
@@ -1132,10 +1354,14 @@ class ChoralSynthEngine {
                         var breathLp = v.breathHpState
                         var flutter = v.flutterPhase
                         val flutterStep = if (fb.flutterHz > 0.0) TWO_PI * fb.flutterHz / srD else 0.0
-                        val breathAmt = fb.breathAmount +
-                            if (fb.prefix == PrefixType.BREATH_H) consonantMix * 0.07f
-                            else if (fb.prefix == PrefixType.FRICATIVE_V) consonantMix * 0.045f else 0f
-                        val stereoSpreadMix = if (wideStereoChoir) 0.78f else 0.44f
+                        val sustainedBuzz = (v.formant == VowelFormant.VVV || v.formant == VowelFormant.ZZZ)
+                        val breathAmt = fb.breathAmount + when {
+                            fb.prefix == PrefixType.BREATH_H -> consonantMix * 0.07f
+                            fb.prefix == PrefixType.FRICATIVE_V -> if (sustainedBuzz) 0.045f else consonantMix * 0.050f
+                            fb.prefix == PrefixType.FRICATIVE_Z -> if (sustainedBuzz) 0.065f else consonantMix * 0.065f
+                            else -> 0f
+                        }
+                        val stereoSpreadMix = if (monoSpeakerMode) 0f else if (wideStereoChoir) 0.78f else 0.44f
 
                         for (s in firstSampleOffset until blockLen) {
                             gain += gainStep
@@ -1248,10 +1474,11 @@ class ChoralSynthEngine {
 
                             val combined = rawStrings + hammerTransient
                             lp += alpha * (combined - lp)
-                            // Gentle unison stereo image between strings 1 & 2
-                            val stereoSpread = (s1 - s2) * 0.08f
-                            val outL = (lp + stereoSpread) * gain * v.panGainL
-                            val outR = (lp - stereoSpread) * gain * v.panGainR
+                            // Gentle unison stereo image between strings 1 & 2 (collapsed when monoSpeakerMode active)
+                            val stereoSpread = if (monoSpeakerMode) 0f else (s1 - s2) * 0.08f
+                            val lowWarmBoost = if (bluetoothSpeakerMode && v.freqHz < 125.0) 1.15f else 1.0f
+                            val outL = (lp + stereoSpread) * gain * lowWarmBoost * v.panGainL
+                            val outR = (lp - stereoSpread) * gain * lowWarmBoost * v.panGainR
                             mixBufL[offset + s] += outL
                             mixBufR[offset + s] += outR
 
@@ -1312,7 +1539,7 @@ class ChoralSynthEngine {
                                 (((rngState shr 16) and 0x7FFF) / 16384f - 1.0f) * 0.055f * chiffEnv
                             } else 0f
                             lp += 0.34f * ((pipes + chiff) - lp)
-                            val wid = (s1 - s2) * 0.14f
+                            val wid = if (monoSpeakerMode) 0f else (s1 - s2) * 0.14f
                             mixBufL[offset + s] += (lp + wid) * gain * v.panGainL
                             mixBufR[offset + s] += (lp - wid) * gain * v.panGainR
                             p1 += step1; if (p1 >= TABLE_SIZE) p1 -= TABLE_SIZE
@@ -1357,17 +1584,24 @@ class ChoralSynthEngine {
             }
             val dampNew = 1f - dampKeep
 
+            val effectiveMasterGain = if (bluetoothSpeakerMode) MASTER_GAIN * 1.32f else MASTER_GAIN
             if (wetMix <= 0.001f) {
                 for (i in 0 until BUFFER_FRAMES) {
-                    val outL = softLimit(mixBufL[i] * MASTER_GAIN)
-                    val outR = softLimit(mixBufR[i] * MASTER_GAIN)
-                    pcm[i * 2] = (outL * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                    pcm[i * 2 + 1] = (outR * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                    val outL = softLimit(mixBufL[i] * effectiveMasterGain)
+                    val outR = softLimit(mixBufR[i] * effectiveMasterGain)
+                    if (monoSpeakerMode) {
+                        val mono = ((outL + outR) * 0.5f * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                        pcm[i * 2] = mono
+                        pcm[i * 2 + 1] = mono
+                    } else {
+                        pcm[i * 2] = (outL * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                        pcm[i * 2 + 1] = (outR * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                    }
                 }
             } else {
                 for (i in 0 until BUFFER_FRAMES) {
-                    val dryL = mixBufL[i] * MASTER_GAIN
-                    val dryR = mixBufR[i] * MASTER_GAIN
+                    val dryL = mixBufL[i] * effectiveMasterGain
+                    val dryR = mixBufR[i] * effectiveMasterGain
 
                     var sum = 0f
                     var wetL = 0f
@@ -1395,8 +1629,14 @@ class ChoralSynthEngine {
 
                     val outL = softLimit(dryL + wetL * wetMix * 0.52f)
                     val outR = softLimit(dryR + wetR * wetMix * 0.52f)
-                    pcm[i * 2] = (outL * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                    pcm[i * 2 + 1] = (outR * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                    if (monoSpeakerMode) {
+                        val mono = ((outL + outR) * 0.5f * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                        pcm[i * 2] = mono
+                        pcm[i * 2 + 1] = mono
+                    } else {
+                        pcm[i * 2] = (outL * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                        pcm[i * 2 + 1] = (outR * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                    }
                 }
             }
 

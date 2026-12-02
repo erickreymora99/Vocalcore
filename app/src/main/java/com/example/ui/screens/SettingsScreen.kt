@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
@@ -95,7 +96,16 @@ fun SettingsScreen(
     onToggleCadence: (Boolean) -> Unit,
     onToggleManualJumpAlert: (Boolean) -> Unit,
     onToggleHaptic: (Boolean) -> Unit,
+    onToggleWelcomeChime: (Boolean) -> Unit = {},
+    onToggleWideStereoChoir: (Boolean) -> Unit = {},
+    onTogglePortamento: (Boolean) -> Unit = {},
+    onToggleBreathPulse: (Boolean) -> Unit = {},
+    onReplayWelcomeIntro: () -> Unit = {},
     onToggleBackgroundPlayback: (Boolean) -> Unit,
+    onToggleBluetoothSpeaker: (Boolean) -> Unit = {},
+    onToggleMonoSpeaker: (Boolean) -> Unit = {},
+    onSelectBluetoothLatencyMs: (Int) -> Unit = {},
+    onToggleDirectorStepPause: (Boolean) -> Unit = {},
     onUpdateVoiceBound: (Int, Int?, Int?) -> Unit,
     onRestoreDefaults: () -> Unit,
     onOpenPrivacy: () -> Unit,
@@ -297,6 +307,162 @@ fun SettingsScreen(
                         onValueChange = onSetGuideMix,
                         valueRange = 0.15f..0.95f,
                         modifier = Modifier.testTag("settings_guide_mix_slider")
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    SettingsSwitchRow(
+                        title = "Coro estéreo amplio",
+                        subtitle = "Panorama coral SATB espaciado (Bajos izq. · Sopranos der.)",
+                        checked = uiState.wideStereoChoirEnabled,
+                        tag = "settings_switch_wide_stereo",
+                        onCheckedChange = onToggleWideStereoChoir
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    SettingsSwitchRow(
+                        title = "Portamento legato natural",
+                        subtitle = "Deslizamiento vocal expresivo entre intervalos ligados",
+                        checked = uiState.portamentoEnabled,
+                        tag = "settings_switch_portamento",
+                        onCheckedChange = onTogglePortamento
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    SettingsSwitchRow(
+                        title = "Metrónomo de cuenta (4 y 2)",
+                        subtitle = "Marca 4 pulsos acústicos al empezar y 2 entre ejercicios",
+                        checked = uiState.breathPulseAudioEnabled,
+                        tag = "settings_switch_breath_pulse",
+                        onCheckedChange = onToggleBreathPulse
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    SettingsSwitchRow(
+                        title = "Acorde de bienvenida al abrir",
+                        subtitle = "Sonido tenue de diapasón tras pausas largas (cada 4 h)",
+                        checked = uiState.welcomeChimeEnabled,
+                        tag = "settings_switch_welcome_chime",
+                        onCheckedChange = onToggleWelcomeChime
+                    )
+
+                    OutlinedButton(
+                        onClick = onReplayWelcomeIntro,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_replay_intro_button"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Probar intro y acorde de bienvenida")
+                    }
+                }
+            }
+
+            // Grupo 1B: Corneta Bluetooth y Dirección
+            item {
+                SettingsGroupCard(title = "Corneta Bluetooth y Dirección") {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (uiState.bluetoothOutputDetected) ext.inTune.copy(alpha = 0.14f) else ext.surfaceHigh.copy(alpha = 0.7f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.bluetoothOutputDetected) ext.inTune else ext.lineSubtle
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_bt_status_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(if (uiState.bluetoothOutputDetected) ext.inTune else ext.inkSecondary)
+                            )
+                            Text(
+                                text = if (uiState.bluetoothOutputDetected) {
+                                    "Audio Bluetooth detectado"
+                                } else {
+                                    "Sin altavoz Bluetooth conectado ahora"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    SettingsSwitchRow(
+                        title = "Modo Corneta Bluetooth",
+                        subtitle = "Pre-pulso silencioso anti-corte, refuerzo de sala y protección contra modo llamada",
+                        checked = uiState.bluetoothSpeakerMode,
+                        tag = "settings_switch_bt_mode",
+                        onCheckedChange = onToggleBluetoothSpeaker
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    SettingsSwitchRow(
+                        title = "Salida Mono para corneta",
+                        subtitle = "Suma el coro SATB al centro para cornetas de un solo altavoz",
+                        checked = uiState.monoSpeakerOutput,
+                        tag = "settings_switch_mono_mode",
+                        onCheckedChange = onToggleMonoSpeaker
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Compensación latencia BT",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Sincroniza el cursor visual y los pulsos con el retardo del altavoz",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.inkSecondary
+                            )
+                        }
+                        Text(
+                            text = "${uiState.bluetoothLatencyMs} ms",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = ext.accentAmber
+                        )
+                    }
+                    Slider(
+                        value = uiState.bluetoothLatencyMs.toFloat(),
+                        onValueChange = { onSelectBluetoothLatencyMs(((it / 15f).roundToInt() * 15).coerceIn(0, 450)) },
+                        valueRange = 0f..450f,
+                        steps = 29,
+                        modifier = Modifier.testTag("settings_bt_latency_slider")
+                    )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    SettingsSwitchRow(
+                        title = "Pausa entre fases para explicar",
+                        subtitle = "Detiene la rutina al iniciar cada ejercicio para dar indicaciones al coro",
+                        checked = uiState.directorStepPauseEnabled,
+                        tag = "settings_switch_director_pause",
+                        onCheckedChange = onToggleDirectorStepPause
                     )
                 }
             }

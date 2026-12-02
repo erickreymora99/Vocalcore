@@ -115,17 +115,25 @@ enum class TuningSystem(val key: String, val label: String) {
     }
 }
 
+enum class BreathPhase(val label: String, val instruction: String) {
+    IDLE("Listo", "Prepara costillas y abdomen suelto"),
+    INHALE("Inhala", "Toma aire silencioso abriendo costillas"),
+    HOLD("Contén", "Suspende el aire sin cerrar la garganta"),
+    EXHALE("Expulsa", "Dosifica el aire constante en /s/–/sh/"),
+    REST("Suelta", "Relaja abdomen antes de volver a inhalar")
+}
+
 enum class ChordQuality(
     val shortLabel: String,
     val label: String,
     val intervals: IntArray
 ) {
-    MAJOR("Maj", "Mayor", intArrayOf(0, 7, 16, 12)),
-    MINOR("min", "Menor", intArrayOf(0, 7, 15, 12)),
-    DOM7("7", "Séptima", intArrayOf(0, 10, 16, 12)),
-    MAJ7("Maj7", "Mayor 7ª", intArrayOf(0, 11, 16, 12)),
-    SUS4("sus4", "Sus4", intArrayOf(0, 7, 17, 12)),
-    DIM("dim", "Disminuido", intArrayOf(0, 6, 15, 12)),
+    MAJOR("Maj", "Mayor", intArrayOf(0, 7, 12, 16)),
+    MINOR("min", "Menor", intArrayOf(0, 7, 12, 15)),
+    DOM7("7", "Séptima", intArrayOf(0, 10, 12, 16)),
+    MAJ7("Maj7", "Mayor 7ª", intArrayOf(0, 11, 12, 16)),
+    SUS4("sus4", "Sus4", intArrayOf(0, 7, 12, 17)),
+    DIM("dim", "Disminuido", intArrayOf(0, 6, 12, 15)),
     OPEN5("5ª", "Quinta abierta", intArrayOf(0, 7, 12, 19))
 }
 
@@ -533,16 +541,16 @@ object ChoralCatalog {
         VocalExercise(
             index = 1,
             id = "breath_flow",
-            name = "Respiración y pulsos /s/",
+            name = "Respiración y control de aire",
             phase = WarmupPhase.BREATH,
             category = ExerciseCategory.SOVT,
             style = ExerciseStyle.STACCATO,
-            goal = "Coordinar expansión costal silenciosa y salida regular del aire antes de fonar.",
-            how = "Inhala sin ruido abriendo costillas y suelta 4 pulsos suaves con «s» o «sh».",
-            avoid = "No levantes los hombros ni fuerces el abdomen hacia dentro de golpe.",
-            dirGoal = "Activar flujo aéreo constante en pulso grupal antes del primer sonido.",
-            dirHow = "Marcar inhalación silenciosa de 2 tiempos y 4 pulsos con /s/.",
-            dirAvoid = "Gesto amplio en 4 tiempos marcando cada pulso de aire.",
+            goal = "Coordinar inhalación silenciosa, suspensión suave y salida controlada de aire /s/–/sh/.",
+            how = "Sigue el ciclo Inhala → Contén → Expulsa (/s/–/sh/) → Suelta. Ajusta los tiempos abajo para entrenar capacidad.",
+            avoid = "No levantes los hombros al inhalar ni cierres la garganta al contener.",
+            dirGoal = "Sincronizar la respiración grupal y ampliar la capacidad de aire del coro antes de fonar.",
+            dirHow = "Marca con tus manos Inhala, Contén y la dosificación constante en /s/ hacia /sh/.",
+            dirAvoid = "Gesto amplio en bloque indicando expansión costal sin tensión.",
             events = listOf(
                 ExerciseEvent(listOf(0), 1f, 0.45f, "s", "s", "/s/", "/s/", scaleDegree = "1"),
                 ExerciseEvent(listOf(0), 1f, 0.45f, "s", "s", "/s/", "/s/", scaleDegree = "2"),
@@ -550,10 +558,10 @@ object ChoralCatalog {
                 ExerciseEvent(listOf(0), 1f, 0.65f, "shhh", "sh", "/ʃ/", "/ʃ/", scaleDegree = "4")
             ),
             tailBeats = 2f,
-            scalePatternLabel = "Pulsos 60–80 ppm",
+            scalePatternLabel = "Ciclo ajustable 60–80 ppm",
             defaultBpm = 72,
             descendFirst = false,
-            dynamicMarking = "Suave (sin tono)",
+            dynamicMarking = "Aire sin tono",
             evidenceLevel = EvidenceLevel.B,
             isGuidedOnly = true,
             defaultGuidedSeconds = 45
@@ -644,18 +652,18 @@ object ChoralCatalog {
             dynamicMarking = "mp–mf",
             evidenceLevel = EvidenceLevel.C
         ),
-        // 5 · Fase 5: Resonancia (/n/, /m/ descendente)
+        // 5 · Fase 5: Resonancia (/n/ descendente en nu–no)
         VocalExercise(
             index = 5,
             id = "resonance_nu",
-            name = "Resonancia frontal (nu / ming-o)",
+            name = "Resonancia frontal (nu – no)",
             phase = WarmupPhase.RESONANCE,
             category = ExerciseCategory.RESONANCE,
             style = ExerciseStyle.LEGATO,
-            goal = "Trasladar la vibración nasal (/m/, /n/, /ŋ/) hacia una vocal clara y sin esfuerzo.",
-            how = "Canta 5-4-3-2-1 sobre «nu» o alterna «ming–o» manteniendo colocación frontal.",
-            avoid = "No dejes caer la vocal hacia atrás al pasar de la nasal a la vocal.",
-            dirGoal = "Conectar consonantes nasales con vocales estables en escala descendente.",
+            goal = "Trasladar la vibración nasal (/n/) hacia vocales redondas y frontales sin esfuerzo.",
+            how = "Canta 5-4-3-2-1 sobre «nu – no – nu» manteniendo colocación frontal continua.",
+            avoid = "No dejes caer la vocal hacia atrás ni rompas la línea al resolver en la tónica.",
+            dirGoal = "Conectar consonante nasal /n/ con vocales estables en escala descendente.",
             dirHow = "Avanzar de semitono en semitono en legato a volumen medio suave.",
             dirAvoid = "Mano proyectando hacia adelante con línea continua.",
             events = listOf(
@@ -663,7 +671,7 @@ object ChoralCatalog {
                 ExerciseEvent(listOf(5), 1f, syllable = "nu", vowel = "u", ipaEs = "[n–u]", scaleDegree = "4"),
                 ExerciseEvent(listOf(4), 1f, syllable = "no", vowel = "o", ipaEs = "[n–o]", ipaAnglo = "[n–ɔ]", scaleDegree = "3"),
                 ExerciseEvent(listOf(2), 1f, syllable = "no", vowel = "o", ipaEs = "[n–o]", ipaAnglo = "[n–ɔ]", scaleDegree = "2"),
-                ExerciseEvent(listOf(0), 2f, syllable = "ming", vowel = "i", ipaEs = "[miŋ]", scaleDegree = "1")
+                ExerciseEvent(listOf(0), 2f, syllable = "nu", vowel = "u", ipaEs = "[n–u]", scaleDegree = "1")
             ),
             tailBeats = 2f,
             scalePatternLabel = "5-4-3-2-1",
@@ -913,44 +921,44 @@ object ChoralCatalog {
             id = "cal_10",
             name = "Calentamiento coral de 10 minutos",
             accentColor = Color(0xFF8F5400),
-            description = "Secuencia completa de nueve fases: postura, aire, SOVT, inicio, resonancia, puente, agilidad, unificación y cierre.",
-            tags = listOf("9 fases", "~10 min", "Ensayo completo"),
+            description = "Secuencia completa de nueve fases con progresión progresiva de altura: postura, aire, SOVT, inicio, resonancia, puente, agilidad, unificación y cierre.",
+            tags = listOf("9 fases", "~12 min", "Progresión amplia"),
             steps = listOf(
-                RoutineStep(0, 72, 1, SweepDirection.UP_DOWN, "Cuerpo y alineación", durationSecOverride = 45),
-                RoutineStep(1, 72, 1, SweepDirection.UP_DOWN, "Respiración", durationSecOverride = 45),
-                RoutineStep(2, 88, 5, SweepDirection.UP_DOWN, "Encendido SOVT", durationSecOverride = 90),
-                RoutineStep(4, 80, 3, SweepDirection.UP_DOWN, "Inicio del sonido", durationSecOverride = 60),
-                RoutineStep(5, 88, 5, SweepDirection.UP_DOWN, "Resonancia", durationSecOverride = 90),
-                RoutineStep(7, 90, 5, SweepDirection.UP_DOWN, "Extensión y puente", durationSecOverride = 90),
-                RoutineStep(9, 100, 4, SweepDirection.UP_DOWN, "Agilidad", durationSecOverride = 60),
-                RoutineStep(11, 76, 4, SweepDirection.UP_DOWN, "Unificación", durationSecOverride = 90),
-                RoutineStep(13, 76, 3, SweepDirection.DOWN, "Enfriamiento", durationSecOverride = 30)
+                RoutineStep(0, 72, 1, SweepDirection.UP_DOWN, "Cuerpo y alineación", durationSecOverride = 35),
+                RoutineStep(1, 72, 1, SweepDirection.UP_DOWN, "Respiración y control de aire", durationSecOverride = 45),
+                RoutineStep(2, 90, 9, SweepDirection.UP_DOWN, "Encendido SOVT", durationSecOverride = 75),
+                RoutineStep(4, 84, 7, SweepDirection.UP_DOWN, "Inicio del sonido", durationSecOverride = 60),
+                RoutineStep(5, 90, 11, SweepDirection.UP_DOWN, "Resonancia", durationSecOverride = 90),
+                RoutineStep(7, 92, 11, SweepDirection.UP_DOWN, "Extensión y puente", durationSecOverride = 90),
+                RoutineStep(9, 102, 9, SweepDirection.UP_DOWN, "Agilidad", durationSecOverride = 75),
+                RoutineStep(11, 78, 7, SweepDirection.UP_DOWN, "Unificación", durationSecOverride = 75),
+                RoutineStep(13, 76, 5, SweepDirection.DOWN, "Enfriamiento", durationSecOverride = 35)
             )
         ),
         VocalRoutine(
             id = "cal_5",
             name = "Calentamiento breve de 5 minutos",
             accentColor = Color(0xFF8F5400),
-            description = "Estructura rápida esencial para comenzar un ensayo con poco tiempo.",
-            tags = listOf("5 fases", "~5 min", "Esencial"),
+            description = "Estructura rápida esencial con progresión de rango para ensayos con poco tiempo.",
+            tags = listOf("5 fases", "~6 min", "Esencial"),
             steps = listOf(
-                RoutineStep(0, 72, 1, SweepDirection.UP_DOWN, "Cuerpo y alineación", durationSecOverride = 30),
+                RoutineStep(0, 72, 1, SweepDirection.UP_DOWN, "Cuerpo y alineación", durationSecOverride = 25),
                 RoutineStep(1, 72, 1, SweepDirection.UP_DOWN, "Respiración", durationSecOverride = 30),
-                RoutineStep(2, 88, 4, SweepDirection.UP_DOWN, "Encendido SOVT", durationSecOverride = 60),
-                RoutineStep(5, 88, 4, SweepDirection.UP_DOWN, "Resonancia", durationSecOverride = 60),
-                RoutineStep(11, 76, 3, SweepDirection.UP_DOWN, "Unificación", durationSecOverride = 60)
+                RoutineStep(2, 90, 9, SweepDirection.UP_DOWN, "Encendido SOVT", durationSecOverride = 60),
+                RoutineStep(5, 90, 9, SweepDirection.UP_DOWN, "Resonancia", durationSecOverride = 60),
+                RoutineStep(11, 80, 7, SweepDirection.UP_DOWN, "Unificación", durationSecOverride = 60)
             )
         ),
         VocalRoutine(
             id = "exp",
             name = "Activación rápida SOVT",
             accentColor = Color(0xFF8F5400),
-            description = "Encendido SOVT, resonancia frontal y agilidad ligera en zona cómoda.",
-            tags = listOf("3 fases", "Zona cómoda"),
+            description = "Encendido SOVT, resonancia frontal y agilidad ligera con recorrido ascendente y descendente completo.",
+            tags = listOf("3 fases", "Progresión amplia"),
             steps = listOf(
-                RoutineStep(2, 88, 5, SweepDirection.UP_DOWN, "Encendido SOVT"),
-                RoutineStep(5, 90, 5, SweepDirection.UP_DOWN, "Resonancia"),
-                RoutineStep(9, 98, 5, SweepDirection.UP_DOWN, "Agilidad")
+                RoutineStep(2, 90, 9, SweepDirection.UP_DOWN, "Encendido SOVT"),
+                RoutineStep(5, 90, 11, SweepDirection.UP_DOWN, "Resonancia"),
+                RoutineStep(9, 100, 9, SweepDirection.UP_DOWN, "Agilidad")
             )
         ),
         VocalRoutine(
@@ -960,23 +968,23 @@ object ChoralCatalog {
             description = "Recorrido completo con staccato elástico, extensión de pasaje y empaste armónico.",
             tags = listOf("5 fases", "Empaste"),
             steps = listOf(
-                RoutineStep(2, 86, 5, SweepDirection.UP_DOWN, "Encendido SOVT"),
-                RoutineStep(11, 84, 5, SweepDirection.UP_DOWN, "Unificación vocal"),
-                RoutineStep(10, 102, 5, SweepDirection.UP_DOWN, "Agilidad staccato"),
-                RoutineStep(7, 90, 5, SweepDirection.UP_DOWN, "Extensión y puente"),
-                RoutineStep(12, 74, 4, SweepDirection.UP_DOWN, "Empaste armónico")
+                RoutineStep(2, 88, 9, SweepDirection.UP_DOWN, "Encendido SOVT"),
+                RoutineStep(11, 84, 9, SweepDirection.UP_DOWN, "Unificación vocal"),
+                RoutineStep(10, 104, 9, SweepDirection.UP_DOWN, "Agilidad staccato"),
+                RoutineStep(7, 92, 11, SweepDirection.UP_DOWN, "Extensión y puente"),
+                RoutineStep(12, 76, 7, SweepDirection.UP_DOWN, "Empaste armónico")
             )
         ),
         VocalRoutine(
             id = "car",
             name = "Camino al ensayo (baja carga)",
             accentColor = Color(0xFF8F5400),
-            description = "Trabajo semiocluido y vocales altas en rango medio sin sobrecarga.",
+            description = "Trabajo semiocluido y vocales altas en rango progresivo sin sobrecarga.",
             tags = listOf("SOVT", "Registro medio"),
             steps = listOf(
-                RoutineStep(2, 86, 6, SweepDirection.UP_DOWN, "Encendido SOVT"),
-                RoutineStep(3, 88, 5, SweepDirection.UP_DOWN, "Fricativa sonora"),
-                RoutineStep(6, 88, 5, SweepDirection.UP_DOWN, "Resonancia en /o/ y /u/")
+                RoutineStep(2, 88, 11, SweepDirection.UP_DOWN, "Encendido SOVT"),
+                RoutineStep(3, 88, 9, SweepDirection.UP_DOWN, "Fricativa sonora"),
+                RoutineStep(6, 90, 11, SweepDirection.UP_DOWN, "Resonancia en /o/ y /u/")
             )
         ),
         VocalRoutine(
@@ -986,9 +994,9 @@ object ChoralCatalog {
             description = "Movilidad articular y cruce progresivo hacia voz mixta y cabeza.",
             tags = listOf("Agilidad", "Pasaje"),
             steps = listOf(
-                RoutineStep(10, 104, 5, SweepDirection.UP_DOWN, "Staccato suave"),
-                RoutineStep(9, 100, 5, SweepDirection.UP_DOWN, "Escala vi-va"),
-                RoutineStep(7, 90, 5, SweepDirection.UP_DOWN, "Extensión en arpegio")
+                RoutineStep(10, 104, 9, SweepDirection.UP_DOWN, "Staccato suave"),
+                RoutineStep(9, 102, 11, SweepDirection.UP_DOWN, "Escala vi-va"),
+                RoutineStep(7, 92, 11, SweepDirection.UP_DOWN, "Extensión en arpegio")
             )
         )
     )
