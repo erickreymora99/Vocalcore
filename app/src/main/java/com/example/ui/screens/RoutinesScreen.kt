@@ -86,8 +86,11 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.SessionRecordEntity
 import com.example.model.ChoralCatalog
+import com.example.model.ChoralMethodology
 import com.example.model.NoteHelper
+import com.example.model.RoutineStep
 import com.example.model.UserRole
+import com.example.model.VocalExercise
 import com.example.model.VocalRoutine
 import com.example.ui.VocalCorUiState
 import com.example.ui.theme.LocalVocalCorColors
@@ -112,6 +115,9 @@ fun RoutinesScreen(
     onShareRoutine: (VocalRoutine) -> Unit,
     onDeleteCustomRoutine: (String) -> Unit,
     onClearHistory: () -> Unit,
+    onGenerateTimedRoutine: (Int) -> Unit = {},
+    onOpenCustomPatternBuilder: () -> Unit = {},
+    onDeleteCustomPattern: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalVocalCorColors.current
@@ -122,6 +128,8 @@ fun RoutinesScreen(
         BackHandler(onBack = onClosePreview)
         RoutinePreviewView(
             routine = preview,
+            allExercises = uiState.allExercises,
+            customExercises = uiState.customExercises,
             sovtDurationSec = uiState.sovtDurationSec,
             onBack = onClosePreview,
             onShare = { onShareRoutine(preview) },
@@ -147,7 +155,10 @@ fun RoutinesScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val wideLayout = maxWidth >= 600.dp && subTab == 0
-        var selectedDetailRoutine by remember { mutableStateOf(ChoralCatalog.routines.first()) }
+        val allRoutines = uiState.customRoutines + ChoralCatalog.routines
+        var selectedRoutineId by rememberSaveable { mutableStateOf(ChoralCatalog.routines.first().id) }
+        val selectedDetailRoutine = allRoutines.firstOrNull { it.id == selectedRoutineId }
+            ?: ChoralCatalog.routines.first()
 
         if (wideLayout) {
             Row(
@@ -175,6 +186,16 @@ fun RoutinesScreen(
                             onOpenImportDialog = onOpenImportDialog
                         )
                     }
+                    item {
+                        TimedWarmupGeneratorCard(onGenerateTimedRoutine = onGenerateTimedRoutine)
+                    }
+                    item {
+                        CustomPatternsSection(
+                            customExercises = uiState.customExercises,
+                            onCreatePattern = onOpenCustomPatternBuilder,
+                            onDeletePattern = onDeleteCustomPattern
+                        )
+                    }
                     if (uiState.customRoutines.isNotEmpty()) {
                         item {
                             Text(
@@ -189,9 +210,11 @@ fun RoutinesScreen(
                                 staggerIndex = idx,
                                 routine = routine,
                                 isCustom = true,
+                                allExercises = uiState.allExercises,
+                                customExercises = uiState.customExercises,
                                 sovtDurationSec = uiState.sovtDurationSec,
                                 selected = selectedDetailRoutine.id == routine.id,
-                                onSelectForWideDetail = { selectedDetailRoutine = routine },
+                                onSelectForWideDetail = { selectedRoutineId = routine.id },
                                 onStart = { onStartRoutine(routine) },
                                 onShare = { onShareRoutine(routine) },
                                 onDelete = { onDeleteCustomRoutine(routine.id) }
@@ -211,9 +234,11 @@ fun RoutinesScreen(
                             staggerIndex = idx,
                             routine = routine,
                             isCustom = false,
+                            allExercises = uiState.allExercises,
+                            customExercises = uiState.customExercises,
                             sovtDurationSec = uiState.sovtDurationSec,
                             selected = selectedDetailRoutine.id == routine.id,
-                            onSelectForWideDetail = { selectedDetailRoutine = routine },
+                            onSelectForWideDetail = { selectedRoutineId = routine.id },
                             onStart = { onStartRoutine(routine) },
                             onShare = { onShareRoutine(routine) },
                             onDelete = null
@@ -232,6 +257,8 @@ fun RoutinesScreen(
                 ) {
                     RoutineDetailColumn(
                         routine = selectedDetailRoutine,
+                        allExercises = uiState.allExercises,
+                        customExercises = uiState.customExercises,
                         sovtDurationSec = uiState.sovtDurationSec,
                         onShare = { onShareRoutine(selectedDetailRoutine) },
                         onStart = { onStartRoutine(selectedDetailRoutine) }
@@ -260,6 +287,16 @@ fun RoutinesScreen(
                 }
 
                 if (subTab == 0) {
+                    item {
+                        TimedWarmupGeneratorCard(onGenerateTimedRoutine = onGenerateTimedRoutine)
+                    }
+                    item {
+                        CustomPatternsSection(
+                            customExercises = uiState.customExercises,
+                            onCreatePattern = onOpenCustomPatternBuilder,
+                            onDeletePattern = onDeleteCustomPattern
+                        )
+                    }
                     if (uiState.customRoutines.isNotEmpty()) {
                         item {
                             Text(
@@ -274,6 +311,8 @@ fun RoutinesScreen(
                                 staggerIndex = idx,
                                 routine = routine,
                                 isCustom = true,
+                                allExercises = uiState.allExercises,
+                                customExercises = uiState.customExercises,
                                 sovtDurationSec = uiState.sovtDurationSec,
                                 selected = false,
                                 onSelectForWideDetail = { onOpenPreview(routine) },
@@ -298,6 +337,8 @@ fun RoutinesScreen(
                             staggerIndex = idx,
                             routine = routine,
                             isCustom = false,
+                            allExercises = uiState.allExercises,
+                            customExercises = uiState.customExercises,
                             sovtDurationSec = uiState.sovtDurationSec,
                             selected = false,
                             onSelectForWideDetail = { onOpenPreview(routine) },
@@ -438,6 +479,176 @@ private fun LibraryHeaderBlock(
     }
 }
 
+@Composable
+private fun TimedWarmupGeneratorCard(
+    onGenerateTimedRoutine: (Int) -> Unit
+) {
+    val ext = LocalVocalCorColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ext.surfaceHigh.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, ext.lineSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("timed_warmup_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Schedule,
+                    contentDescription = null,
+                    tint = ext.accentAmber,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column {
+                    Text(
+                        text = "Calentamiento por tiempo disponible",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Ajusta automáticamente fases y repeticiones a tu ensayo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.inkSecondary
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(5, 8, 12, 15).forEach { mins ->
+                    OutlinedButton(
+                        onClick = { onGenerateTimedRoutine(mins) },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("timed_routine_$mins")
+                    ) {
+                        Text(
+                            text = "$mins min",
+                            style = MaterialTheme.typography.labelLarge.tabular(),
+                            color = ext.accentAmber
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomPatternsSection(
+    customExercises: List<VocalExercise>,
+    onCreatePattern: () -> Unit,
+    onDeletePattern: (String) -> Unit
+) {
+    val ext = LocalVocalCorColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.lineSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("custom_patterns_section")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Patrones melódicos propios",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (customExercises.isEmpty()) "Crea vocalises nota por nota para tus ensayos"
+                        else "${customExercises.size} patrón(es) guardado(s)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.inkSecondary
+                    )
+                }
+                OutlinedButton(
+                    onClick = onCreatePattern,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("routines_create_pattern_button")
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Patrón")
+                }
+            }
+            customExercises.forEach { pat ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ext.surfaceHigh.copy(alpha = 0.5f),
+                    border = BorderStroke(1.dp, ext.lineSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = pat.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${pat.events.size} notas · ${pat.defaultBpm} ppm · ${pat.style.label}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.inkSecondary
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDeletePattern(pat.id) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("delete_pattern_${pat.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = "Eliminar patrón ${pat.name}",
+                                tint = ext.outOfTune
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun resolveStepExercise(
+    step: RoutineStep,
+    allExercises: List<VocalExercise>,
+    customExercises: List<VocalExercise>
+): VocalExercise {
+    return step.customExerciseId?.let { id ->
+        customExercises.firstOrNull { it.id == id }
+    } ?: allExercises.getOrElse(step.exerciseIndex) { ChoralCatalog.exercises.first() }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutineProgramRow(
@@ -445,6 +656,8 @@ private fun RoutineProgramRow(
     staggerIndex: Int,
     routine: VocalRoutine,
     isCustom: Boolean,
+    allExercises: List<VocalExercise>,
+    customExercises: List<VocalExercise>,
     sovtDurationSec: Int,
     selected: Boolean,
     onSelectForWideDetail: () -> Unit,
@@ -453,7 +666,7 @@ private fun RoutineProgramRow(
     onDelete: (() -> Unit)?
 ) {
     val ext = LocalVocalCorColors.current
-    val mins = routine.estimatedMinutes(ChoralCatalog.exercises, sovtDurationSec)
+    val mins = routine.estimatedMinutes(allExercises, sovtDurationSec, customExercises)
     var expanded by rememberSaveable(routine.id) { mutableStateOf(false) }
     val rowInteraction = remember { MutableInteractionSource() }
     val startInteraction = remember { MutableInteractionSource() }
@@ -563,13 +776,13 @@ private fun RoutineProgramRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     routine.steps.forEach { st ->
-                        val ex = ChoralCatalog.exercises.getOrNull(st.exerciseIndex)
+                        val ex = resolveStepExercise(st, allExercises, customExercises)
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (ex?.isGuidedOnly == true) ext.inkSecondary.copy(alpha = 0.45f)
+                                    if (ex.isGuidedOnly) ext.inkSecondary.copy(alpha = 0.45f)
                                     else ext.accentAmber.copy(alpha = 0.85f)
                                 )
                         )
@@ -651,12 +864,14 @@ private fun RoutineProgramRow(
                 ) {
                     HorizontalDivider(color = ext.lineSubtle)
                     routine.steps.forEachIndexed { idx, step ->
-                        val ex = ChoralCatalog.exercises[step.exerciseIndex]
+                        val ex = resolveStepExercise(step, allExercises, customExercises)
                         val durationText = if (ex.isGuidedOnly) {
-                            val sec = step.durationSecOverride ?: if (ex.usesSovtTimer) sovtDurationSec else ex.defaultGuidedSeconds
+                            val sec = step.durationSecOverride ?: ex.defaultGuidedSeconds
                             "$sec s"
                         } else {
-                            "${step.bpm} ppm · ${step.steps} mod."
+                            val effReps = ChoralMethodology.effectiveRepsForStep(step, ex, sovtDurationSec)
+                            if (ex.usesSovtTimer) "${step.bpm} ppm · ${effReps} ciclos"
+                            else "${step.bpm} ppm · $effReps mod."
                         }
                         Row(
                             modifier = Modifier
@@ -687,12 +902,14 @@ private fun RoutineProgramRow(
 @Composable
 private fun RoutineDetailColumn(
     routine: VocalRoutine,
+    allExercises: List<VocalExercise>,
+    customExercises: List<VocalExercise>,
     sovtDurationSec: Int,
     onShare: () -> Unit,
     onStart: () -> Unit
 ) {
     val ext = LocalVocalCorColors.current
-    val mins = routine.estimatedMinutes(ChoralCatalog.exercises, sovtDurationSec)
+    val mins = routine.estimatedMinutes(allExercises, sovtDurationSec, customExercises)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -730,8 +947,8 @@ private fun RoutineDetailColumn(
             }
         }
 
-        itemsIndexed(routine.steps) { idx, st ->
-            val ex = ChoralCatalog.exercises[st.exerciseIndex]
+        itemsIndexed(routine.steps, key = { idx, st -> "${st.customExerciseId ?: st.exerciseIndex}_$idx" }) { idx, st ->
+            val ex = resolveStepExercise(st, allExercises, customExercises)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(8.dp),
@@ -753,8 +970,13 @@ private fun RoutineDetailColumn(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(ex.name, style = MaterialTheme.typography.titleMedium)
-                        val meta = if (ex.isGuidedOnly) "Fase guiada sin audio · ${ex.phase.label}"
-                        else "${st.bpm} ppm · ${st.steps} modulaciones · ${st.mode.label}"
+                        val effReps = ChoralMethodology.effectiveRepsForStep(st, ex, sovtDurationSec)
+                        val meta = if (ex.isGuidedOnly) {
+                            val sec = st.durationSecOverride ?: ex.defaultGuidedSeconds
+                            "Fase guiada ($sec s) · ${ex.phase.label}"
+                        } else {
+                            "${st.bpm} ppm · $effReps modulaciones · ${st.mode.label}"
+                        }
                         Text(meta, style = MaterialTheme.typography.labelMedium, color = ext.inkSecondary)
                         Text(ex.goal, style = MaterialTheme.typography.bodyMedium, color = ext.inkSecondary)
                     }
@@ -785,6 +1007,8 @@ private fun RoutineDetailColumn(
 @Composable
 private fun RoutinePreviewView(
     routine: VocalRoutine,
+    allExercises: List<VocalExercise>,
+    customExercises: List<VocalExercise>,
     sovtDurationSec: Int,
     onBack: () -> Unit,
     onShare: () -> Unit,
@@ -792,7 +1016,7 @@ private fun RoutinePreviewView(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalVocalCorColors.current
-    val mins = routine.estimatedMinutes(ChoralCatalog.exercises, sovtDurationSec)
+    val mins = routine.estimatedMinutes(allExercises, sovtDurationSec, customExercises)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -865,8 +1089,8 @@ private fun RoutinePreviewView(
                 }
             }
 
-            itemsIndexed(routine.steps) { idx, st ->
-                val ex = ChoralCatalog.exercises[st.exerciseIndex]
+            itemsIndexed(routine.steps, key = { idx, st -> "${st.customExerciseId ?: st.exerciseIndex}_$idx" }) { idx, st ->
+                val ex = resolveStepExercise(st, allExercises, customExercises)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -896,8 +1120,13 @@ private fun RoutinePreviewView(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(ex.name, style = MaterialTheme.typography.titleMedium)
-                            val meta = if (ex.isGuidedOnly) "Fase guiada sin audio · ${ex.phase.label}"
-                            else "${st.bpm} ppm · ${st.steps} modulaciones · ${st.mode.label}"
+                            val effReps = ChoralMethodology.effectiveRepsForStep(st, ex, sovtDurationSec)
+                            val meta = if (ex.isGuidedOnly) {
+                                val sec = st.durationSecOverride ?: ex.defaultGuidedSeconds
+                                "Fase guiada ($sec s) · ${ex.phase.label}"
+                            } else {
+                                "${st.bpm} ppm · $effReps modulaciones · ${st.mode.label}"
+                            }
                             Text(
                                 text = meta,
                                 style = MaterialTheme.typography.labelMedium,
@@ -944,7 +1173,7 @@ private fun ProgressAnalyticsSection(
     val totalMinutes = remember(sessions) { (sessions.sumOf { it.durationSec } / 60).coerceAtLeast(if (sessions.isNotEmpty()) 1 else 0) }
     val accList = remember(sessions) { sessions.mapNotNull { it.accuracyPct } }
     val avgAcc = remember(accList) { if (accList.isNotEmpty()) accList.average().toInt() else null }
-    val dateFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale("es", "ES")) }
+    val dateFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.forLanguageTag("es-ES")) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(

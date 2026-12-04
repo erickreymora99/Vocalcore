@@ -39,6 +39,26 @@ import com.example.model.TuningSystem
 import com.example.ui.VocalCorUiState
 import com.example.ui.theme.LocalVocalCorColors
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.material.icons.filled.Stairs
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+
+private val CHORD_ROOT_MIDIS = (48..59).toList()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChordPadSheet(
@@ -47,12 +67,24 @@ fun ChordPadSheet(
     onSelectRootMidi: (Int) -> Unit,
     onSelectQuality: (ChordQuality) -> Unit,
     onPlayFullChord: () -> Unit,
+    onPlayArpeggiatedChord: () -> Unit = {},
+    onStartHoldChord: () -> Unit = {},
+    onStopHoldChord: () -> Unit = {},
     onPlayVoice: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val ext = LocalVocalCorColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val rootLabel = NoteHelper.noteName(uiState.chordPadRootMidi, uiState.noteNotation)
+    var isHoldingChord by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isHoldingChord) {
+                onStopHoldChord()
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -108,7 +140,7 @@ fun ChordPadSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(end = 8.dp)
             ) {
-                items((48..59).toList()) { midi ->
+                items(CHORD_ROOT_MIDIS, key = { it }) { midi ->
                     val selected = (uiState.chordPadRootMidi % 12) == (midi % 12)
                     Surface(
                         onClick = { onSelectRootMidi(midi) },
@@ -148,7 +180,7 @@ fun ChordPadSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(end = 8.dp)
             ) {
-                items(ChordQuality.entries) { quality ->
+                items(ChordQuality.entries, key = { it.name }) { quality ->
                     val selected = uiState.chordPadQuality == quality
                     Surface(
                         onClick = { onSelectQuality(quality) },
@@ -229,20 +261,85 @@ fun ChordPadSheet(
                 }
             }
 
-            Button(
-                onClick = onPlayFullChord,
+            OutlinedButton(
+                onClick = onPlayArpeggiatedChord,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .testTag("chord_play_full_button"),
-                shape = RoundedCornerShape(16.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("chord_play_arpeggio_button")
             ) {
-                Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Stairs, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Tocar acorde completo SATB",
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Text("Entrada arpegiada (B → T → M → S)")
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onPlayFullChord,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .heightIn(min = 54.dp)
+                        .testTag("chord_play_full_button"),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Tocar acorde",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isHoldingChord) ext.accentAmber.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, if (isHoldingChord) ext.accentAmber else ext.outlineSubtle),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 54.dp)
+                        .testTag("chord_hold_full_button")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Mantener acorde SATB mientras pulsas"
+                            onClick {
+                                onPlayFullChord()
+                                true
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                isHoldingChord = true
+                                onStartHoldChord()
+                                waitForUpOrCancellation()
+                                isHoldingChord = false
+                                onStopHoldChord()
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.TouchApp,
+                            contentDescription = null,
+                            tint = if (isHoldingChord) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isHoldingChord) "Sonando…" else "Mantener",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isHoldingChord) ext.accentAmber else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         }
     }

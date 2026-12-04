@@ -1,11 +1,5 @@
 <resources>
     <string name="app_name">VocalCor</string>
-    <string name="app_tagline">Partitura de ensayo coral</string>
-    <string name="nav_studio">Ensayo</string>
-    <string name="nav_routines">Biblioteca</string>
-    <string name="nav_tuner">Voz</string>
-    <string name="nav_settings">Ajustes</string>
-    <string name="safety_disclaimer">Si sientes dolor, mareo o ronquera, detente.</string>
     <string name="mic_rationale_title">Permiso de micrófono</string>
     <string name="mic_rationale_body">VocalCor analiza la altura de tu voz en tiempo real en tu dispositivo para el afinador, el coach y el test vocal. Nada se guarda en disco ni se envía fuera.</string>
     <string name="mic_grant">Permitir micrófono</string>

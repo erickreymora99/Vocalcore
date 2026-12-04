@@ -71,7 +71,18 @@ data class StoredSettings(
     val breathHoldBeats: Int = 2,
     val breathExhaleBeats: Int = 4,
     val breathRestBeats: Int = 2,
-    val breathContinuousMode: Boolean = false
+    val breathContinuousMode: Boolean = false,
+    val breathCompletedCycles: Int = 0,
+    val directorSessionNote: String = "",
+    val tunerToleranceCents: Int = 15,
+    val tunerShowAfterPhrase: Boolean = false,
+    val sovtDurationSec: Int = 75,
+    val showEvidenceLevel: Boolean = false,
+    val vowelIpaPreference: com.example.model.VowelIpaPreference = com.example.model.VowelIpaPreference.PURE_ES,
+    val vowelModificationEnabled: Boolean = true,
+    val passaggioZones: List<com.example.model.PassaggioZone> = ChoralCatalog.defaultPassaggioZones,
+    val autoDemoFirstRep: Boolean = false,
+    val satbVoiceWeights: List<Float> = listOf(1.0f, 1.0f, 1.0f, 1.0f)
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -122,6 +133,17 @@ class PreferencesRepository(private val context: Context) {
         val BREATH_EXHALE_BEATS = intPreferencesKey("breath_exhale_beats")
         val BREATH_REST_BEATS = intPreferencesKey("breath_rest_beats")
         val BREATH_CONTINUOUS_MODE = booleanPreferencesKey("breath_continuous_mode")
+        val BREATH_COMPLETED_CYCLES = intPreferencesKey("breath_completed_cycles")
+        val DIRECTOR_SESSION_NOTE = stringPreferencesKey("director_session_note")
+        val TUNER_TOLERANCE_CENTS = intPreferencesKey("tuner_tolerance_cents")
+        val TUNER_SHOW_AFTER_PHRASE = booleanPreferencesKey("tuner_show_after_phrase")
+        val SOVT_DURATION_SEC = intPreferencesKey("sovt_duration_sec")
+        val SHOW_EVIDENCE_LEVEL = booleanPreferencesKey("show_evidence_level")
+        val VOWEL_IPA_PREF = stringPreferencesKey("vowel_ipa_pref")
+        val VOWEL_MOD_ENABLED = booleanPreferencesKey("vowel_mod_enabled")
+        val PASSAGGIO_ZONES = stringPreferencesKey("passaggio_zones")
+        val AUTO_DEMO_FIRST_REP = booleanPreferencesKey("auto_demo_first_rep")
+        val SATB_VOICE_WEIGHTS = stringPreferencesKey("satb_voice_weights")
     }
 
     val settingsFlow: Flow<StoredSettings> = context.dataStore.data.map { prefs ->
@@ -142,10 +164,25 @@ class PreferencesRepository(private val context: Context) {
             ?.takeIf { it.size == 4 && it.any { enabled -> enabled } }
             ?: listOf(true, true, true, true)
 
+        val parsedPassaggios = prefs[Keys.PASSAGGIO_ZONES]?.split(",")?.mapNotNull { chunk ->
+            val parts = chunk.split(":")
+            if (parts.size != 2) return@mapNotNull null
+            val p1 = parts[0].toIntOrNull()?.coerceIn(48, 80) ?: return@mapNotNull null
+            val p2 = parts[1].toIntOrNull()?.coerceIn(p1 + 1, 84) ?: return@mapNotNull null
+            com.example.model.PassaggioZone(p1, p2)
+        }?.takeIf { it.size == 4 } ?: ChoralCatalog.defaultPassaggioZones
+
+        val parsedWeights = prefs[Keys.SATB_VOICE_WEIGHTS]?.split(",")?.mapNotNull {
+            it.toFloatOrNull()?.coerceIn(0.25f, 1.35f)
+        }?.takeIf { it.size == 4 } ?: listOf(1.0f, 1.0f, 1.0f, 1.0f)
+
         val satbChord = prefs[Keys.SATB_CHORD_MODE] ?: false
         val focus = prefs[Keys.DIRECTOR_FOCUS]?.let { DirectorFocus.fromKey(it) }
             ?: if (satbChord) DirectorFocus.CHORD else DirectorFocus.ALL
         val parsedRole = UserRole.fromKey(prefs[Keys.ROLE])
+        val parsedIpa = com.example.model.VowelIpaPreference.entries.firstOrNull {
+            it.key == prefs[Keys.VOWEL_IPA_PREF]
+        } ?: com.example.model.VowelIpaPreference.PURE_ES
 
         StoredSettings(
             role = parsedRole,
@@ -156,7 +193,7 @@ class PreferencesRepository(private val context: Context) {
             tuningSystem = TuningSystem.fromKey(prefs[Keys.TUNING_SYSTEM]),
             a4Hz = prefs[Keys.A4_HZ]?.coerceIn(415, 446) ?: 440,
             bpm = prefs[Keys.BPM]?.coerceIn(56, 152) ?: 92,
-            exerciseIndex = prefs[Keys.EXERCISE_INDEX]?.coerceIn(0, ChoralCatalog.exercises.lastIndex) ?: 0,
+            exerciseIndex = (prefs[Keys.EXERCISE_INDEX] ?: 0).coerceAtLeast(0),
             stepSemitones = prefs[Keys.STEP_SEMITONES]?.takeIf { it == 1 || it == 2 } ?: 1,
             sweepDirection = SweepDirection.fromKey(prefs[Keys.SWEEP_DIR]),
             guideVoiceMode = GuideVoiceMode.fromKey(prefs[Keys.GUIDE_MODE]),
@@ -190,9 +227,20 @@ class PreferencesRepository(private val context: Context) {
             directorStepPauseEnabled = prefs[Keys.DIRECTOR_STEP_PAUSE] ?: (parsedRole == UserRole.DIRECTOR),
             breathInhaleBeats = prefs[Keys.BREATH_INHALE_BEATS]?.coerceIn(2, 8) ?: 4,
             breathHoldBeats = prefs[Keys.BREATH_HOLD_BEATS]?.coerceIn(0, 8) ?: 2,
-            breathExhaleBeats = prefs[Keys.BREATH_EXHALE_BEATS]?.coerceIn(4, 16) ?: 4,
+            breathExhaleBeats = prefs[Keys.BREATH_EXHALE_BEATS]?.coerceIn(4, 24) ?: 4,
             breathRestBeats = prefs[Keys.BREATH_REST_BEATS]?.coerceIn(1, 4) ?: 2,
-            breathContinuousMode = prefs[Keys.BREATH_CONTINUOUS_MODE] ?: false
+            breathContinuousMode = prefs[Keys.BREATH_CONTINUOUS_MODE] ?: false,
+            breathCompletedCycles = (prefs[Keys.BREATH_COMPLETED_CYCLES] ?: 0).coerceAtLeast(0),
+            directorSessionNote = prefs[Keys.DIRECTOR_SESSION_NOTE] ?: "",
+            tunerToleranceCents = prefs[Keys.TUNER_TOLERANCE_CENTS]?.coerceIn(5, 50) ?: 15,
+            tunerShowAfterPhrase = prefs[Keys.TUNER_SHOW_AFTER_PHRASE] ?: false,
+            sovtDurationSec = prefs[Keys.SOVT_DURATION_SEC]?.coerceIn(30, 180) ?: 75,
+            showEvidenceLevel = prefs[Keys.SHOW_EVIDENCE_LEVEL] ?: false,
+            vowelIpaPreference = parsedIpa,
+            vowelModificationEnabled = prefs[Keys.VOWEL_MOD_ENABLED] ?: true,
+            passaggioZones = parsedPassaggios,
+            autoDemoFirstRep = prefs[Keys.AUTO_DEMO_FIRST_REP] ?: false,
+            satbVoiceWeights = parsedWeights
         )
     }
 
@@ -247,6 +295,19 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.BREATH_EXHALE_BEATS] = settings.breathExhaleBeats
             prefs[Keys.BREATH_REST_BEATS] = settings.breathRestBeats
             prefs[Keys.BREATH_CONTINUOUS_MODE] = settings.breathContinuousMode
+            prefs[Keys.BREATH_COMPLETED_CYCLES] = settings.breathCompletedCycles
+            prefs[Keys.DIRECTOR_SESSION_NOTE] = settings.directorSessionNote
+            prefs[Keys.TUNER_TOLERANCE_CENTS] = settings.tunerToleranceCents
+            prefs[Keys.TUNER_SHOW_AFTER_PHRASE] = settings.tunerShowAfterPhrase
+            prefs[Keys.SOVT_DURATION_SEC] = settings.sovtDurationSec
+            prefs[Keys.SHOW_EVIDENCE_LEVEL] = settings.showEvidenceLevel
+            prefs[Keys.VOWEL_IPA_PREF] = settings.vowelIpaPreference.key
+            prefs[Keys.VOWEL_MOD_ENABLED] = settings.vowelModificationEnabled
+            prefs[Keys.PASSAGGIO_ZONES] = settings.passaggioZones.joinToString(",") {
+                "${it.firstPassaggioMidi}:${it.secondPassaggioMidi}"
+            }
+            prefs[Keys.AUTO_DEMO_FIRST_REP] = settings.autoDemoFirstRep
+            prefs[Keys.SATB_VOICE_WEIGHTS] = settings.satbVoiceWeights.joinToString(",")
         }
     }
 

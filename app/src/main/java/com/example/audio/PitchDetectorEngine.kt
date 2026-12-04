@@ -75,7 +75,8 @@ class PitchDetectorEngine {
         scope: CoroutineScope,
         onReading: (PitchReading) -> Unit,
         onError: (String) -> Unit,
-        avoidTelephonySco: Boolean = true
+        avoidTelephonySco: Boolean = true,
+        disableAec: Boolean = false
     ) {
         stop()
         recordJob = scope.launch(Dispatchers.IO) {
@@ -132,7 +133,7 @@ class PitchDetectorEngine {
                     return@launch
                 }
 
-                if (AcousticEchoCanceler.isAvailable()) {
+                if (!disableAec && AcousticEchoCanceler.isAvailable()) {
                     try {
                         aec = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply {
                             enabled = true
@@ -147,7 +148,9 @@ class PitchDetectorEngine {
 
                 val ring = FloatArray(WINDOW_SIZE)
                 val readBuf = ShortArray(1024)
+                val cmndfBuf = FloatArray((SAMPLE_RATE / 65) + 4)
                 val medianHist = ArrayDeque<Float>(5)
+                val medianScratch = FloatArray(5)
                 var lastStableFreq: Float? = null
                 var octaveCandidateCount = 0
 
@@ -176,7 +179,7 @@ class PitchDetectorEngine {
                         ring[startDst + i] = readBuf[srcOffset + i] / 32768f
                     }
 
-                    val reading = detectPitchYin(ring, SAMPLE_RATE)
+                    val reading = detectPitchYin(ring, SAMPLE_RATE, cmndfBuf)
                     val rawFreq = reading.frequencyHz
                     if (rawFreq != null) {
                         // Guard against transient single-frame octave flips
@@ -197,8 +200,17 @@ class PitchDetectorEngine {
                         if (acceptFreq) {
                             if (medianHist.size >= 5) medianHist.removeFirst()
                             medianHist.addLast(rawFreq)
-                            val sorted = medianHist.sorted()
-                            val medianFreq = sorted[sorted.size / 2]
+                            val mSize = medianHist.size
+                            for (i in 0 until mSize) {
+                                val v = medianHist[i]
+                                var j = i - 1
+                                while (j >= 0 && medianScratch[j] > v) {
+                                    medianScratch[j + 1] = medianScratch[j]
+                                    j--
+                                }
+                                medianScratch[j + 1] = v
+                            }
+                            val medianFreq = medianScratch[mSize / 2]
                             lastStableFreq = medianFreq
                             onReading(PitchReading(medianFreq, reading.rmsLevel, reading.confidence))
                         } else if (prev != null) {
@@ -258,7 +270,7 @@ class PitchDetectorEngine {
     /**
      * YIN (Cumulative Mean Normalized Difference Function) with parabolic interpolation.
      */
-    private fun detectPitchYin(buffer: FloatArray, sampleRate: Int): PitchReading {
+    private fun detectPitchYin(buffer: FloatArray, sampleRate: Int, cmndf: FloatArray): PitchReading {
         var energy = 0.0
         for (i in 0 until ANALYZE_N) {
             val s = buffer[i].toDouble()
@@ -269,14 +281,16 @@ class PitchDetectorEngine {
             return PitchReading(null, rms, 0f)
         }
 
-        val loLag = floor(sampleRate / 1050.0).toInt().coerceAtLeast(16)
-        val hiLag = min(floor(sampleRate / 65.0).toInt(), buffer.size - ANALYZE_N - 2)
+        val loLag = floor(sampleRate / 1080.0).toInt().coerceAtLeast(16)
+        val hiLag = min(
+            floor(sampleRate / 65.0).toInt(),
+            min(buffer.size - ANALYZE_N - 2, cmndf.size - 2)
+        )
         if (hiLag <= loLag + 2) return PitchReading(null, rms, 0f)
 
-        val cmndf = FloatArray(hiLag + 2)
         var runningSum = 0.0
 
-        // Prime running sum for lags 1 until loLag if needed, using quick difference
+        // Prime running sum for lags 1 until loLag and populate cmndf[loLag - 1] for parabolic interpolation
         for (tau in 1 until loLag) {
             var d = 0.0
             for (j in 0 until ANALYZE_N) {
@@ -284,6 +298,9 @@ class PitchDetectorEngine {
                 d += diff * diff
             }
             runningSum += d
+            if (tau >= loLag - 1) {
+                cmndf[tau] = if (runningSum > 1e-9) ((d * tau) / runningSum).toFloat() else 1f
+            }
         }
 
         var globalMinTau = -1
@@ -300,14 +317,14 @@ class PitchDetectorEngine {
             val valNorm = if (runningSum > 1e-9) ((d * tau) / runningSum).toFloat() else 1f
             cmndf[tau] = valNorm
 
-            if (valNorm < globalMinVal) {
+            if (tau <= hiLag && valNorm < globalMinVal) {
                 globalMinVal = valNorm
                 globalMinTau = tau
             }
         }
 
         // Step 4: absolute threshold - pick the FIRST local minimum below YIN_THRESHOLD
-        for (tau in (loLag + 1)..hiLag) {
+        for (tau in loLag..hiLag) {
             val v = cmndf[tau]
             if (v < YIN_THRESHOLD && v <= cmndf[tau - 1] && v <= cmndf[tau + 1]) {
                 thresholdTau = tau
@@ -317,7 +334,7 @@ class PitchDetectorEngine {
 
         val bestTau = when {
             thresholdTau >= 0 -> thresholdTau
-            globalMinTau in (loLag + 1)..hiLag && globalMinVal < 0.28f && rms > 0.012f -> globalMinTau
+            globalMinTau in loLag..hiLag && globalMinVal < 0.28f && rms > 0.012f -> globalMinTau
             else -> return PitchReading(null, rms, 0f)
         }
 

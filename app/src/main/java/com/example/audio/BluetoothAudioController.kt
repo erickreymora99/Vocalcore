@@ -23,7 +23,8 @@ class BluetoothAudioController(
     private val context: Context,
     private val onNoisyDisconnect: () -> Unit,
     private val onAudioFocusLoss: (transient: Boolean) -> Unit,
-    private val onBluetoothRouteChanged: (Boolean) -> Unit
+    private val onBluetoothRouteChanged: (Boolean) -> Unit,
+    private val onAudioFocusDuck: ((ducked: Boolean) -> Unit)? = null
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -117,6 +118,10 @@ class BluetoothAudioController(
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> onAudioFocusLoss(false)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> onAudioFocusLoss(true)
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (onAudioFocusDuck != null) onAudioFocusDuck.invoke(true) else onAudioFocusLoss(true)
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> onAudioFocusDuck?.invoke(false)
             }
         }.also { focusListener = it }
 

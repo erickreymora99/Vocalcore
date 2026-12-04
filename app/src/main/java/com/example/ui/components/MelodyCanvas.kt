@@ -14,6 +14,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,19 +28,32 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +78,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.BreathPhase
+import com.example.model.ChoralMethodology
 import com.example.model.ExerciseStyle
 import com.example.model.NoteHelper
 import com.example.model.NoteNotation
@@ -72,15 +89,29 @@ import com.example.model.TuningSystem
 import com.example.model.VocalExercise
 import com.example.model.VocalRegister
 import com.example.model.VowelIpaPreference
+import com.example.ui.BreathAnimState
 import com.example.ui.CoachSample
 import com.example.ui.CuePhase
+import com.example.ui.PlaybackAnimState
 import com.example.ui.theme.LocalVocalCorColors
 import com.example.ui.theme.NoteHeroStyle
 import com.example.ui.theme.SansFontFamily
 import com.example.ui.theme.SerifFontFamily
 import com.example.ui.theme.directionalBorder
 import com.example.ui.theme.tabular
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
+
+private data class MelodyEventPoint(
+    val xStart: Float,
+    val xEnd: Float,
+    val xMid: Float,
+    val y: Float,
+    val startBeat: Float,
+    val endBeat: Float,
+    val note: Int,
+    val syllable: String
+)
 
 @Composable
 fun VocalStageCard(
@@ -127,40 +158,82 @@ fun VocalStageCard(
     breathExhaleBeats: Int = 4,
     breathRestBeats: Int = 2,
     breathContinuousMode: Boolean = false,
+    breathCompletedCycles: Int = 0,
     onSetInhaleBeats: (Int) -> Unit = {},
     onSetHoldBeats: (Int) -> Unit = {},
     onSetExhaleBeats: (Int) -> Unit = {},
     onSetRestBeats: (Int) -> Unit = {},
     onSetContinuousMode: (Boolean) -> Unit = {},
-    onApplyBreathPreset: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> }
+    onApplyBreathPreset: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    onAcceptBreathProgression: () -> Unit = {},
+    onTempoClick: (() -> Unit)? = null,
+    syllableOverride: String? = null,
+    onSelectSyllableOverride: ((String?) -> Unit)? = null,
+    onToggleVowelMod: ((Boolean) -> Unit)? = null,
+    playbackAnimFlow: StateFlow<PlaybackAnimState>? = null,
+    breathAnimFlow: StateFlow<BreathAnimState>? = null
 ) {
     val ext = LocalVocalCorColors.current
+    var syllableMenuOpen by remember { mutableStateOf(false) }
     val isSounding = isPlaying || cuePhase == CuePhase.SING || cuePhase == CuePhase.LISTEN
-    val reactiveLevel by animateFloatAsState(
-        targetValue = if (isSounding) soundLevel.coerceIn(0f, 1f) else 0f,
-        animationSpec = tween(90),
-        label = "stageSoundLevel"
-    )
     val noteDisplayColor by animateColorAsState(
         targetValue = if (isSounding && !exercise.isGuidedOnly) ext.accentAmber else MaterialTheme.colorScheme.onBackground,
         animationSpec = tween(220),
         label = "heroNoteColor"
     )
 
-    val currentEvent = if (animActive && currentBeat >= 0f) {
-        var acc = 0f
-        exercise.events.firstOrNull { ev ->
-            val hit = currentBeat >= acc && currentBeat < acc + ev.beats
-            acc += ev.beats
-            hit
-        } ?: exercise.events.firstOrNull()
-    } else {
-        exercise.events.firstOrNull { it.syllable == activeSyllable } ?: exercise.events.firstOrNull()
+    val animStateHolder = playbackAnimFlow?.collectAsStateWithLifecycle()
+    val currentEventIndex by remember(exercise.events, animActive, currentBeat, activeSyllable, animStateHolder) {
+        derivedStateOf {
+            val anim = animStateHolder?.value
+            val effAnimActive = if (anim != null) (animActive || anim.animActive) else animActive
+            val effBeat = anim?.currentBeat ?: currentBeat
+            if (effAnimActive && effBeat >= 0f) {
+                var acc = 0f
+                val hitIdx = exercise.events.indexOfFirst { ev ->
+                    val hit = effBeat >= acc && effBeat < acc + ev.beats
+                    acc += ev.beats
+                    hit
+                }
+                if (hitIdx >= 0) hitIdx else 0
+            } else {
+                val hitIdx = exercise.events.indexOfFirst { it.syllable == activeSyllable }
+                if (hitIdx >= 0) hitIdx else 0
+            }
+        }
     }
 
-    val abovePassaggio = activeRegister == VocalRegister.PASSAGGIO || activeRegister == VocalRegister.HEAD
-    val vowelDisplay = currentEvent?.displayVowel(allowVowelMod, abovePassaggio) ?: activeSyllable
-    val ipaDisplay = currentEvent?.displayIpa(ipaPreference).orEmpty()
+    val resolvedEvents = remember(
+        exercise.events,
+        rootMidi,
+        shift,
+        allowVowelMod,
+        compassPassaggioZone,
+        activeRegister,
+        ipaPreference,
+        syllableOverride
+    ) {
+        exercise.events.map { ev ->
+            ChoralMethodology.resolveEventPhonetics(
+                event = ev,
+                rootMidi = rootMidi,
+                shift = shift,
+                allowVowelMod = allowVowelMod,
+                passaggioZone = compassPassaggioZone,
+                activeRegister = activeRegister,
+                ipaPreference = ipaPreference,
+                syllableOverride = syllableOverride
+            )
+        }
+    }
+    val resolvedSyllables = remember(resolvedEvents) { resolvedEvents.map { it.syllable } }
+    val currentResolved = resolvedEvents.getOrNull(currentEventIndex)
+    val vowelDisplay = currentResolved?.syllable ?: (syllableOverride ?: activeSyllable)
+    val ipaDisplay = when {
+        syllableOverride != null -> "Fija · Toca para cambiar"
+        currentResolved != null -> currentResolved.ipa
+        else -> ""
+    }
 
     Surface(
         modifier = modifier
@@ -280,12 +353,15 @@ fun VocalStageCard(
                     breathExhaleBeats = breathExhaleBeats,
                     breathRestBeats = breathRestBeats,
                     breathContinuousMode = breathContinuousMode,
+                    breathCompletedCycles = breathCompletedCycles,
                     onSetInhaleBeats = onSetInhaleBeats,
                     onSetHoldBeats = onSetHoldBeats,
                     onSetExhaleBeats = onSetExhaleBeats,
                     onSetRestBeats = onSetRestBeats,
                     onSetContinuousMode = onSetContinuousMode,
-                    onApplyBreathPreset = onApplyBreathPreset
+                    onApplyBreathPreset = onApplyBreathPreset,
+                    onAcceptBreathProgression = onAcceptBreathProgression,
+                    breathAnimFlow = breathAnimFlow
                 )
             } else {
                 // Centro protagonista de partitura: Nota 64.sp Serif Bold + Vocal grande + AFI + Subtítulo
@@ -315,12 +391,22 @@ fun VocalStageCard(
                             )
                         }
                         val tuningShort = if (tuningSystem == TuningSystem.JUST) " · Justa" else ""
+                        val tempoModifier = if (onTempoClick != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onTempoClick)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .testTag("stage_tempo_button")
+                        } else {
+                            Modifier
+                        }
                         Text(
                             text = "$bpm ppm · ${exercise.style.label} · ${exercise.dynamicMarking}$tuningShort",
                             style = MaterialTheme.typography.bodyMedium.tabular(),
-                            color = ext.inkSecondary,
+                            color = if (onTempoClick != null) ext.accentAmber else ext.inkSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = tempoModifier
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -364,46 +450,50 @@ fun VocalStageCard(
                         }
                     }
 
-                    // Vocal grande + AFI discreto
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isSounding) ext.accentAmber.copy(alpha = 0.12f + reactiveLevel * 0.08f) else ext.surfaceHigh,
-                        border = BorderStroke(
-                            width = if (isSounding) (1.dp + (reactiveLevel * 1.2f).dp) else 1.dp,
-                            color = if (isSounding) ext.accentAmber.copy(alpha = 0.72f + reactiveLevel * 0.28f) else ext.lineSubtle
+                    // Sílaba / Vocal grande + AFI + selector rápido de sílaba
+                    Box {
+                        StageReactiveVowelBadge(
+                            vowelDisplay = vowelDisplay,
+                            ipaDisplay = ipaDisplay,
+                            isSounding = isSounding,
+                            syllableOverride = syllableOverride,
+                            isVowelModified = currentResolved?.isVowelModified == true,
+                            fallbackSoundLevel = soundLevel,
+                            playbackAnimFlow = playbackAnimFlow,
+                            onBadgeClick = if (onSelectSyllableOverride != null) {
+                                { syllableMenuOpen = true }
+                            } else null
                         )
-                    ) {
-                        AnimatedContent(
-                            targetState = vowelDisplay to ipaDisplay,
-                            transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(110))) },
-                            label = "vowelBadgeAnim"
-                        ) { (vow, ipa) ->
-                            Column(
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = vow,
-                                    style = TextStyle(
-                                        fontFamily = SerifFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 34.sp,
-                                        lineHeight = 38.sp
-                                    ),
-                                    color = if (isSounding) ext.accentAmber else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (ipa.isNotEmpty()) {
-                                    Text(
-                                        text = ipa,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = ext.inkSecondary
-                                    )
-                                }
-                            }
+
+                        if (onSelectSyllableOverride != null) {
+                            SyllableOverrideMenu(
+                                expanded = syllableMenuOpen,
+                                onDismissRequest = { syllableMenuOpen = false },
+                                syllableOverride = syllableOverride,
+                                allowVowelMod = allowVowelMod,
+                                onSelectSyllableOverride = onSelectSyllableOverride,
+                                onToggleVowelMod = onToggleVowelMod
+                            )
                         }
                     }
                 }
+
+                // Tira unificada: Nota real + Vocal/Sílaba exacta juntas en cabecera sin mirar al fondo
+                ExerciseSequenceStrip(
+                    exercise = exercise,
+                    rootMidi = rootMidi,
+                    shift = shift,
+                    notation = notation,
+                    allowVowelMod = allowVowelMod,
+                    passaggioZone = compassPassaggioZone,
+                    activeRegister = activeRegister,
+                    ipaPreference = ipaPreference,
+                    syllableOverride = syllableOverride,
+                    activeIndex = if (animActive || isSounding) currentEventIndex else -1,
+                    onSyllableMenuClick = if (onSelectSyllableOverride != null) {
+                        { syllableMenuOpen = true }
+                    } else null
+                )
 
                 // Brújula de recorrido vocal con bandas de pasaje
                 VocalCompassBar(
@@ -411,6 +501,7 @@ fun VocalStageCard(
                     shift = shift,
                     minRoot = sweepMinRoot,
                     maxRoot = sweepMaxRoot,
+                    maxOffset = exercise.maxOffset,
                     currentDirection = currentDirection,
                     lockPitch = lockPitch,
                     isPlaying = isPlaying,
@@ -437,7 +528,9 @@ fun VocalStageCard(
                         prepProgress = prepProgress,
                         coachSamples = coachSamples,
                         isPlaying = isPlaying,
-                        soundLevel = reactiveLevel,
+                        soundLevel = soundLevel,
+                        resolvedSyllables = resolvedSyllables,
+                        playbackAnimFlow = playbackAnimFlow,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 160.dp)
@@ -452,11 +545,250 @@ fun VocalStageCard(
 }
 
 @Composable
+fun SyllableOverrideMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    syllableOverride: String?,
+    allowVowelMod: Boolean,
+    onSelectSyllableOverride: (String?) -> Unit,
+    onToggleVowelMod: ((Boolean) -> Unit)? = null
+) {
+    val ext = LocalVocalCorColors.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest
+    ) {
+        DropdownMenuItem(
+            text = { Text("Original del ejercicio") },
+            trailingIcon = if (syllableOverride == null) {
+                { Icon(Icons.Filled.Check, contentDescription = null, tint = ext.accentAmber, modifier = Modifier.size(18.dp)) }
+            } else null,
+            onClick = {
+                onSelectSyllableOverride(null)
+                onDismissRequest()
+            },
+            modifier = Modifier.testTag("syllable_option_original")
+        )
+        HorizontalDivider(color = ext.lineSubtle)
+        ChoralMethodology.syllableOverridePresets.forEach { (syl, label) ->
+            val selected = syllableOverride == syl
+            DropdownMenuItem(
+                text = { Text(label) },
+                trailingIcon = if (selected) {
+                    { Icon(Icons.Filled.Check, contentDescription = null, tint = ext.accentAmber, modifier = Modifier.size(18.dp)) }
+                } else null,
+                onClick = {
+                    onSelectSyllableOverride(syl)
+                    onDismissRequest()
+                },
+                modifier = Modifier.testTag("syllable_option_$syl")
+            )
+        }
+        if (onToggleVowelMod != null) {
+            HorizontalDivider(color = ext.lineSubtle)
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = if (allowVowelMod) "Modif. pasaje (a→o / o→u): ON" else "Modif. pasaje (a→o / o→u): OFF",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                },
+                trailingIcon = if (allowVowelMod) {
+                    { Icon(Icons.Filled.Check, contentDescription = null, tint = ext.accentAmber, modifier = Modifier.size(18.dp)) }
+                } else null,
+                onClick = {
+                    onToggleVowelMod(!allowVowelMod)
+                    onDismissRequest()
+                },
+                modifier = Modifier.testTag("syllable_toggle_vowel_mod")
+            )
+        }
+    }
+}
+
+@Composable
+fun ExerciseSequenceStrip(
+    exercise: VocalExercise,
+    rootMidi: Int,
+    shift: Int,
+    notation: NoteNotation,
+    allowVowelMod: Boolean,
+    passaggioZone: PassaggioZone?,
+    activeRegister: VocalRegister,
+    ipaPreference: VowelIpaPreference,
+    syllableOverride: String?,
+    activeIndex: Int = -1,
+    compact: Boolean = false,
+    onSyllableMenuClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    if (exercise.isGuidedOnly || exercise.events.isEmpty()) return
+    val ext = LocalVocalCorColors.current
+    val resolvedList = remember(
+        exercise.events,
+        rootMidi,
+        shift,
+        allowVowelMod,
+        passaggioZone,
+        activeRegister,
+        ipaPreference,
+        syllableOverride
+    ) {
+        exercise.events.map { ev ->
+            ChoralMethodology.resolveEventPhonetics(
+                event = ev,
+                rootMidi = rootMidi,
+                shift = shift,
+                allowVowelMod = allowVowelMod,
+                passaggioZone = passaggioZone,
+                activeRegister = activeRegister,
+                ipaPreference = ipaPreference,
+                syllableOverride = syllableOverride
+            )
+        }
+    }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0 && exercise.events.size > 6 && scrollState.maxValue > 0) {
+            val target = ((activeIndex.toFloat() / (exercise.events.size - 1).coerceAtLeast(1)) * scrollState.maxValue).toInt()
+            scrollState.animateScrollTo(target)
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = ext.surfaceHigh.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, ext.lineSubtle),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("exercise_sequence_strip")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Notas y sílabas · ${exercise.scalePatternLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onSyllableMenuClick != null) {
+                    Surface(
+                        onClick = onSyllableMenuClick,
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (syllableOverride != null) ext.accentAmber.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (syllableOverride != null) ext.accentAmber else ext.lineSubtle),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("sequence_strip_syllable_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = syllableOverride?.let { "Sílaba: $it" } ?: "Cambiar sílaba",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (syllableOverride != null) ext.accentAmber else MaterialTheme.colorScheme.onSurface
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ExpandMore,
+                                contentDescription = "Cambiar sílaba",
+                                tint = ext.accentAmber,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            val useWeightedRow = exercise.events.size <= 6
+            Row(
+                modifier = if (useWeightedRow) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                },
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                exercise.events.forEachIndexed { idx, ev ->
+                    val res = resolvedList[idx]
+                    val isCurrent = idx == activeIndex
+                    val noteOff = ev.notes.firstOrNull() ?: 0
+                    val noteText = buildString {
+                        if (ev.isContinuousGlide && idx > 0) {
+                            val prevOff = exercise.events[idx - 1].notes.firstOrNull() ?: noteOff
+                            if (noteOff > prevOff) append("↗") else if (noteOff < prevOff) append("↘")
+                        }
+                        append(NoteHelper.noteName(rootMidi + shift + noteOff, notation))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isCurrent) ext.accentAmber.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            width = if (isCurrent) 1.5.dp else 1.dp,
+                            color = when {
+                                isCurrent -> ext.accentAmber
+                                res.isVowelModified -> ext.accentAmber.copy(alpha = 0.45f)
+                                else -> ext.lineSubtle
+                            }
+                        ),
+                        modifier = if (useWeightedRow) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier.widthIn(min = 44.dp)
+                        }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = if (compact) 4.dp else 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = noteText,
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isCurrent) ext.accentAmber else ext.inkSecondary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = res.syllable,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    isCurrent -> ext.accentAmber
+                                    res.isVowelModified -> ext.accentAmber
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun VocalCompassBar(
     rootMidi: Int,
     shift: Int,
     minRoot: Int,
     maxRoot: Int,
+    maxOffset: Int = 0,
     currentDirection: Int,
     lockPitch: Boolean,
     isPlaying: Boolean,
@@ -545,33 +877,41 @@ private fun VocalCompassBar(
                 cap = StrokeCap.Round
             )
 
-            // Franja translúcida de zona de pasaje dentro del recorrido activo
+            // Franja translúcida de zona de pasaje ajustada al tope agudo del patrón activo
             if (passaggioZone != null) {
-                val p1Root = passaggioZone.firstPassaggioMidi - shift
-                val p2Root = passaggioZone.secondPassaggioMidi - shift
-                val pLo = ((p1Root - safeMin).toFloat() / (safeMax - safeMin).toFloat()).coerceIn(0f, 1f)
-                val pHi = ((p2Root - safeMin).toFloat() / (safeMax - safeMin).toFloat()).coerceIn(0f, 1f)
-                if (pHi > pLo) {
-                    val xLo = trackStart + trackSpan * pLo
-                    val xHi = trackStart + trackSpan * pHi
-                    drawRoundRect(
-                        color = ext.accentAmber.copy(alpha = 0.24f),
-                        topLeft = Offset(xLo, midY - 5f),
-                        size = Size((xHi - xLo).coerceAtLeast(4f), 10f),
-                        cornerRadius = CornerRadius(4f, 4f)
-                    )
-                    drawLine(
-                        color = ext.accentAmber.copy(alpha = 0.65f),
-                        start = Offset(xLo, midY - 6f),
-                        end = Offset(xLo, midY + 6f),
-                        strokeWidth = 1.6f
-                    )
-                    drawLine(
-                        color = ext.accentAmber.copy(alpha = 0.65f),
-                        start = Offset(xHi, midY - 6f),
-                        end = Offset(xHi, midY + 6f),
-                        strokeWidth = 1.6f
-                    )
+                val p1Root = passaggioZone.firstPassaggioMidi - shift - maxOffset
+                val p2Root = passaggioZone.secondPassaggioMidi - shift - maxOffset
+                val rawLo = (p1Root - safeMin).toFloat() / (safeMax - safeMin).toFloat()
+                val rawHi = (p2Root - safeMin).toFloat() / (safeMax - safeMin).toFloat()
+                if (rawHi > 0f && rawLo < 1f && rawHi > rawLo) {
+                    val pLo = rawLo.coerceIn(0f, 1f)
+                    val pHi = rawHi.coerceIn(0f, 1f)
+                    if (pHi > pLo) {
+                        val xLo = trackStart + trackSpan * pLo
+                        val xHi = trackStart + trackSpan * pHi
+                        drawRoundRect(
+                            color = ext.accentAmber.copy(alpha = 0.24f),
+                            topLeft = Offset(xLo, midY - 5f),
+                            size = Size((xHi - xLo).coerceAtLeast(4f), 10f),
+                            cornerRadius = CornerRadius(4f, 4f)
+                        )
+                        if (rawLo in 0f..1f) {
+                            drawLine(
+                                color = ext.accentAmber.copy(alpha = 0.65f),
+                                start = Offset(xLo, midY - 6f),
+                                end = Offset(xLo, midY + 6f),
+                                strokeWidth = 1.6f
+                            )
+                        }
+                        if (rawHi in 0f..1f) {
+                            drawLine(
+                                color = ext.accentAmber.copy(alpha = 0.65f),
+                                start = Offset(xHi, midY - 6f),
+                                end = Offset(xHi, midY + 6f),
+                                strokeWidth = 1.6f
+                            )
+                        }
+                    }
                 }
             }
 
@@ -593,6 +933,102 @@ private fun VocalCompassBar(
 }
 
 @Composable
+private fun StageReactiveVowelBadge(
+    vowelDisplay: String,
+    ipaDisplay: String,
+    isSounding: Boolean,
+    syllableOverride: String?,
+    isVowelModified: Boolean,
+    fallbackSoundLevel: Float,
+    playbackAnimFlow: StateFlow<PlaybackAnimState>?,
+    onBadgeClick: (() -> Unit)?
+) {
+    val ext = LocalVocalCorColors.current
+    val liveAnim = playbackAnimFlow?.collectAsStateWithLifecycle()?.value
+    val rawLevel = liveAnim?.soundLevel ?: fallbackSoundLevel
+    val reactiveLevel by animateFloatAsState(
+        targetValue = if (isSounding) rawLevel.coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(90),
+        label = "stageSoundLevel"
+    )
+    val badgeModifier = if (onBadgeClick != null) {
+        Modifier
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onBadgeClick)
+            .testTag("stage_syllable_override_button")
+    } else {
+        Modifier
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSounding || syllableOverride != null) {
+            ext.accentAmber.copy(alpha = 0.12f + reactiveLevel * 0.08f)
+        } else {
+            ext.surfaceHigh
+        },
+        border = BorderStroke(
+            width = if (isSounding) (1.dp + (reactiveLevel * 1.2f).dp) else 1.dp,
+            color = when {
+                isSounding -> ext.accentAmber.copy(alpha = 0.72f + reactiveLevel * 0.28f)
+                syllableOverride != null -> ext.accentAmber.copy(alpha = 0.65f)
+                else -> ext.lineSubtle
+            }
+        ),
+        modifier = badgeModifier
+    ) {
+        AnimatedContent(
+            targetState = vowelDisplay to ipaDisplay,
+            transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(110))) },
+            label = "vowelBadgeAnim"
+        ) { (vow, ipa) ->
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val heroSyllableSize = when {
+                        vow.length >= 4 -> 26.sp
+                        vow.length == 3 -> 30.sp
+                        else -> 34.sp
+                    }
+                    Text(
+                        text = vow,
+                        style = TextStyle(
+                            fontFamily = SerifFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = heroSyllableSize,
+                            lineHeight = 38.sp
+                        ),
+                        color = if (isSounding) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    if (onBadgeClick != null) {
+                        Icon(
+                            imageVector = Icons.Filled.ExpandMore,
+                            contentDescription = "Cambiar sílaba o vocal",
+                            tint = ext.accentAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (ipa.isNotEmpty()) {
+                    Text(
+                        text = ipa,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isVowelModified) ext.accentAmber else ext.inkSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MelodyCanvasContent(
     exercise: VocalExercise,
     rootMidi: Int,
@@ -605,16 +1041,30 @@ fun MelodyCanvasContent(
     coachSamples: List<CoachSample>,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
-    soundLevel: Float = 0f
+    soundLevel: Float = 0f,
+    resolvedSyllables: List<String> = remember(exercise.events) { exercise.events.map { it.syllable } },
+    playbackAnimFlow: StateFlow<PlaybackAnimState>? = null
 ) {
     val ext = LocalVocalCorColors.current
     val inkPrimary = MaterialTheme.colorScheme.onSurface
     val inkMuted = ext.inkSecondary
     val staveLineColor = ext.lineSubtle
     val activeAccent = ext.accentAmber
-    val textMeasurer = rememberTextMeasurer()
+    val textMeasurer = rememberTextMeasurer(cacheSize = 32)
+    val staveDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 8f)) }
+    val fullPath = remember { Path() }
+    val fillPath = remember { Path() }
+    val eventPoints = remember { mutableListOf<MelodyEventPoint>() }
+    val liveAnimState = playbackAnimFlow?.collectAsStateWithLifecycle()
 
     Canvas(modifier = modifier) {
+        val live = liveAnimState?.value
+        val effAnimActive = if (live != null) (animActive || live.animActive) else animActive
+        val effBeat = live?.currentBeat ?: currentBeat
+        val effInSing = live?.inSing ?: inSing
+        val effPrep = live?.prepProgress ?: prepProgress
+        val effSound = live?.soundLevel ?: soundLevel
+
         val w = size.width
         val h = size.height
         val topPad = 32f
@@ -640,11 +1090,11 @@ fun MelodyCanvasContent(
                 start = Offset(0f, gy),
                 end = Offset(w, gy),
                 strokeWidth = 1.2f,
-                pathEffect = if (g % 2 == 1) PathEffect.dashPathEffect(floatArrayOf(6f, 8f)) else null
+                pathEffect = if (g % 2 == 1) staveDashEffect else null
             )
         }
 
-        if (animActive && currentBeat < 0f) {
+        if (effAnimActive && effBeat < 0f) {
             drawRoundRect(
                 color = ext.lineSubtle,
                 topLeft = Offset(0f, h - 5f),
@@ -654,42 +1104,32 @@ fun MelodyCanvasContent(
             drawRoundRect(
                 color = activeAccent,
                 topLeft = Offset(0f, h - 5f),
-                size = Size(w * prepProgress.coerceIn(0f, 1f), 4f),
+                size = Size(w * effPrep.coerceIn(0f, 1f), 4f),
                 cornerRadius = CornerRadius(3f, 3f)
             )
         }
 
-        data class EvPt(
-            val xStart: Float,
-            val xEnd: Float,
-            val xMid: Float,
-            val y: Float,
-            val startBeat: Float,
-            val endBeat: Float,
-            val note: Int,
-            val syllable: String
-        )
-
-        val pts = mutableListOf<EvPt>()
+        eventPoints.clear()
         var accB = 0f
-        for (ev in exercise.events) {
+        exercise.events.forEachIndexed { idx, ev ->
             val n = ev.notes.first()
             val xs = (accB / totalB) * w
             val xe = ((accB + ev.beats) / totalB) * w
             val xm = (xs + xe) / 2f
-            pts.add(EvPt(xs, xe, xm, yFor(n.toFloat()), accB, accB + ev.beats, n, ev.syllable))
+            val displaySyl = resolvedSyllables.getOrElse(idx) { ev.syllable }
+            eventPoints.add(MelodyEventPoint(xs, xe, xm, yFor(n.toFloat()), accB, accB + ev.beats, n, displaySyl))
             accB += ev.beats
         }
 
         val midStaffY = topPad + drawH / 2f
-        val cursorPx = if (animActive && currentBeat >= 0f) {
-            (currentBeat / totalB).coerceIn(0f, 1f) * w
+        val cursorPx = if (effAnimActive && effBeat >= 0f) {
+            (effBeat / totalB).coerceIn(0f, 1f) * w
         } else 0f
 
         if (exercise.style == ExerciseStyle.STACCATO) {
-            pts.forEach { p ->
-                val active = animActive && currentBeat >= p.startBeat && currentBeat < p.endBeat
-                val past = animActive && currentBeat >= p.endBeat
+            eventPoints.forEach { p ->
+                val active = effAnimActive && effBeat >= p.startBeat && effBeat < p.endBeat
+                val past = effAnimActive && effBeat >= p.endBeat
                 val rx = if (active) 9.8f else 7.2f
                 val ry = rx * 0.68f
                 val c = when {
@@ -723,35 +1163,49 @@ fun MelodyCanvasContent(
                 drawSyllable(textMeasurer, p.syllable, p.xMid, h - 20f, active, activeAccent, inkMuted)
             }
         } else {
-            val fullPath = Path()
-            pts.forEachIndexed { idx, p ->
-                if (idx == 0) {
-                    fullPath.moveTo(p.xStart + 4f, p.y)
-                } else {
-                    val prev = pts[idx - 1]
-                    val cx = (prev.xMid + p.xMid) / 2f
-                    fullPath.cubicTo(cx, prev.y, cx, p.y, p.xMid, p.y)
+            val isSiren = exercise.isSirenGlide
+            fullPath.reset()
+            if (isSiren) {
+                eventPoints.forEachIndexed { idx, p ->
+                    if (idx == 0) {
+                        fullPath.moveTo(p.xStart + 4f, p.y)
+                    } else {
+                        val prev = eventPoints[idx - 1]
+                        val xFrom = if (idx == 1) prev.xStart + 4f else prev.xMid
+                        val xTo = if (idx == eventPoints.lastIndex) p.xEnd - 4f else p.xMid
+                        val cx = (xFrom + xTo) / 2f
+                        fullPath.cubicTo(cx, prev.y, cx, p.y, xTo, p.y)
+                    }
                 }
-                if (idx == pts.lastIndex) {
-                    fullPath.lineTo(p.xEnd - 4f, p.y)
+            } else {
+                eventPoints.forEachIndexed { idx, p ->
+                    if (idx == 0) {
+                        fullPath.moveTo(p.xStart + 4f, p.y)
+                    } else {
+                        val prev = eventPoints[idx - 1]
+                        val cx = (prev.xMid + p.xMid) / 2f
+                        fullPath.cubicTo(cx, prev.y, cx, p.y, p.xMid, p.y)
+                    }
+                    if (idx == eventPoints.lastIndex) {
+                        fullPath.lineTo(p.xEnd - 4f, p.y)
+                    }
                 }
             }
 
             // Contorno melódico base en tinta suave
             drawPath(
                 path = fullPath,
-                color = inkPrimary.copy(alpha = 0.28f),
-                style = Stroke(width = 2.8f, cap = StrokeCap.Round)
+                color = inkPrimary.copy(alpha = if (isSiren) 0.42f else 0.28f),
+                style = Stroke(width = if (isSiren) 4.4f else 2.8f, cap = StrokeCap.Round)
             )
 
             // Estela de tinta progresiva recortada hasta el cursor
-            if (animActive && currentBeat >= 0f && pts.isNotEmpty() && cursorPx > 1f) {
-                val fillPath = Path().apply {
-                    addPath(fullPath)
-                    lineTo(pts.last().xEnd - 4f, topPad + drawH + 4f)
-                    lineTo(pts.first().xStart + 4f, topPad + drawH + 4f)
-                    close()
-                }
+            if (effAnimActive && effBeat >= 0f && eventPoints.isNotEmpty() && cursorPx > 1f) {
+                fillPath.reset()
+                fillPath.addPath(fullPath)
+                fillPath.lineTo(eventPoints.last().xEnd - 4f, topPad + drawH + 4f)
+                fillPath.lineTo(eventPoints.first().xStart + 4f, topPad + drawH + 4f)
+                fillPath.close()
                 clipRect(left = 0f, top = 0f, right = cursorPx, bottom = h) {
                     drawPath(
                         path = fillPath,
@@ -763,81 +1217,100 @@ fun MelodyCanvasContent(
                     )
                     drawPath(
                         path = fullPath,
-                        color = activeAccent.copy(alpha = 0.85f),
-                        style = Stroke(width = 3.6f, cap = StrokeCap.Round)
+                        color = activeAccent.copy(alpha = 0.90f),
+                        style = Stroke(width = if (isSiren) 5.2f else 3.6f, cap = StrokeCap.Round)
                     )
                 }
             }
 
-            pts.forEach { p ->
-                val active = animActive && currentBeat >= p.startBeat && currentBeat < p.endBeat
-                val past = animActive && currentBeat >= p.endBeat
+            eventPoints.forEach { p ->
+                val active = effAnimActive && effBeat >= p.startBeat && effBeat < p.endBeat
+                val past = effAnimActive && effBeat >= p.endBeat
                 val barColor = when {
                     active -> activeAccent
                     past -> inkPrimary
                     else -> inkPrimary.copy(alpha = 0.65f)
                 }
-                drawLine(
-                    color = barColor.copy(alpha = if (active) 0.88f else 0.45f),
-                    start = Offset(p.xStart + 6f, p.y),
-                    end = Offset(p.xEnd - 6f, p.y),
-                    strokeWidth = if (active) 5.5f else 2.6f,
-                    cap = StrokeCap.Round
-                )
-                if (active) {
+                if (isSiren) {
+                    if (active) {
+                        drawCircle(
+                            color = activeAccent.copy(alpha = 0.24f),
+                            radius = 16f,
+                            center = Offset(p.xMid, p.y)
+                        )
+                    }
                     drawCircle(
-                        color = activeAccent.copy(alpha = 0.22f),
-                        radius = 17f,
+                        color = barColor,
+                        radius = if (active) 6.5f else 4.2f,
                         center = Offset(p.xMid, p.y)
                     )
-                }
-                val rx = if (active) 8.6f else 6.0f
-                val ry = rx * 0.68f
-                val stemUp = p.y >= midStaffY
-                val stemX = if (stemUp) p.xMid + rx * 0.82f else p.xMid - rx * 0.82f
-                val stemEndY = if (stemUp) p.y - 20f else p.y + 20f
-                drawLine(
-                    color = barColor.copy(alpha = if (active) 0.92f else 0.48f),
-                    start = Offset(stemX, p.y),
-                    end = Offset(stemX, stemEndY),
-                    strokeWidth = 1.7f,
-                    cap = StrokeCap.Round
-                )
-                rotate(degrees = -18f, pivot = Offset(p.xMid, p.y)) {
-                    drawOval(
-                        color = barColor,
-                        topLeft = Offset(p.xMid - rx, p.y - ry),
-                        size = Size(rx * 2f, ry * 2f)
+                } else {
+                    drawLine(
+                        color = barColor.copy(alpha = if (active) 0.88f else 0.45f),
+                        start = Offset(p.xStart + 6f, p.y),
+                        end = Offset(p.xEnd - 6f, p.y),
+                        strokeWidth = if (active) 5.5f else 2.6f,
+                        cap = StrokeCap.Round
                     )
+                    if (active) {
+                        drawCircle(
+                            color = activeAccent.copy(alpha = 0.22f),
+                            radius = 17f,
+                            center = Offset(p.xMid, p.y)
+                        )
+                    }
+                    val rx = if (active) 8.6f else 6.0f
+                    val ry = rx * 0.68f
+                    val stemUp = p.y >= midStaffY
+                    val stemX = if (stemUp) p.xMid + rx * 0.82f else p.xMid - rx * 0.82f
+                    val stemEndY = if (stemUp) p.y - 20f else p.y + 20f
+                    drawLine(
+                        color = barColor.copy(alpha = if (active) 0.92f else 0.48f),
+                        start = Offset(stemX, p.y),
+                        end = Offset(stemX, stemEndY),
+                        strokeWidth = 1.7f,
+                        cap = StrokeCap.Round
+                    )
+                    rotate(degrees = -18f, pivot = Offset(p.xMid, p.y)) {
+                        drawOval(
+                            color = barColor,
+                            topLeft = Offset(p.xMid - rx, p.y - ry),
+                            size = Size(rx * 2f, ry * 2f)
+                        )
+                    }
                 }
                 drawSyllable(textMeasurer, p.syllable, p.xMid, h - 20f, active, activeAccent, inkMuted)
             }
         }
 
-        // Cursor de lectura con pulso discreto solo al sonar
-        if (animActive && currentBeat >= 0f && currentBeat <= totalB) {
-            val px = (currentBeat / totalB).coerceIn(0f, 1f) * w
-            val cursorColor = if (inSing) ext.inTune else activeAccent
+        // Cursor de lectura con pulso discreto solo al sonar (interpola continuo en sirenas)
+        if (effAnimActive && effBeat >= 0f && effBeat <= totalB) {
+            val px = (effBeat / totalB).coerceIn(0f, 1f) * w
+            val cursorColor = if (effInSing) ext.inTune else activeAccent
             drawLine(
                 color = cursorColor.copy(alpha = 0.72f),
                 start = Offset(px, topPad - 6f),
                 end = Offset(px, topPad + drawH + 4f),
                 strokeWidth = 2.4f
             )
-            val activePt = pts.firstOrNull { currentBeat >= it.startBeat && currentBeat < it.endBeat } ?: pts.lastOrNull()
-            if (activePt != null) {
-                val pulse = soundLevel.coerceIn(0f, 1f)
+            if (eventPoints.isNotEmpty()) {
+                val cursorY = if (exercise.isSirenGlide) {
+                    yFor(ChoralMethodology.expectedOffsetAtBeat(exercise, effBeat))
+                } else {
+                    (eventPoints.firstOrNull { effBeat >= it.startBeat && effBeat < it.endBeat } ?: eventPoints.last()).y
+                }
+                val pulse = effSound.coerceIn(0f, 1f)
                 if (pulse > 0.05f) {
                     drawCircle(
                         color = cursorColor.copy(alpha = 0.22f * pulse),
                         radius = 10f + pulse * 8f,
-                        center = Offset(px, activePt.y)
+                        center = Offset(px, cursorY)
                     )
                 }
                 drawCircle(
                     color = cursorColor,
                     radius = 5.5f + pulse * 1.5f,
-                    center = Offset(px, activePt.y)
+                    center = Offset(px, cursorY)
                 )
             }
         }
@@ -856,9 +1329,18 @@ fun MelodyCanvasContent(
         }
 
         // Etiqueta discreta de ámbito en tipografía Sans >= 12.sp (sin monoespaciada)
-        val startNote = NoteHelper.noteName(rootMidi + shift + exercise.events.first().notes.first(), notation)
-        val peakNote = NoteHelper.noteName(rootMidi + shift + maxOff, notation)
-        val rangeText = if (startNote == peakNote) startNote else "$startNote → ↑$peakNote"
+        val firstOffset = exercise.events.first().notes.first()
+        val startNote = NoteHelper.noteName(rootMidi + shift + firstOffset, notation)
+        val rangeText = when {
+            maxOff > firstOffset && minOff < firstOffset -> {
+                val loNote = NoteHelper.noteName(rootMidi + shift + minOff, notation)
+                val hiNote = NoteHelper.noteName(rootMidi + shift + maxOff, notation)
+                "$loNote ↔ $hiNote"
+            }
+            maxOff > firstOffset -> "$startNote → ↑${NoteHelper.noteName(rootMidi + shift + maxOff, notation)}"
+            minOff < firstOffset -> "$startNote → ↓${NoteHelper.noteName(rootMidi + shift + minOff, notation)}"
+            else -> startNote
+        }
         val rangeMeasure = textMeasurer.measure(
             text = rangeText,
             style = TextStyle(

@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
@@ -76,11 +78,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -124,11 +129,14 @@ import com.example.model.AppTab
 import com.example.model.CoachMode
 import com.example.model.TuningSystem
 import com.example.model.UserRole
+import com.example.ui.BreathAnimState
 import com.example.ui.MicPurpose
+import com.example.ui.PlaybackAnimState
 import com.example.ui.VocalCorUiState
 import com.example.ui.VocalCorViewModel
 import com.example.ui.components.ChordPadSheet
 import com.example.ui.components.ControlsBottomSheet
+import com.example.ui.components.CustomPatternDialog
 import com.example.ui.components.CustomRoutineDialog
 import com.example.ui.components.ExercisePickerSheet
 import com.example.ui.components.ImportRoutineDialog
@@ -150,6 +158,7 @@ import com.example.ui.theme.VocalCorTheme
 import com.example.ui.theme.directionalBorder
 import com.example.ui.theme.paperGrainBackground
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 import kotlin.math.PI
@@ -345,6 +354,7 @@ private fun VocalCorAppRoot(
         !uiState.showPianoSheet &&
         !uiState.showChordPadSheet &&
         !uiState.showCustomRoutineDialog &&
+        !uiState.showCustomPatternDialog &&
         !uiState.showImportRoutineDialog &&
         uiState.shareRoutineTarget == null
     ) {
@@ -365,6 +375,7 @@ private fun VocalCorAppRoot(
     val ext = LocalVocalCorColors.current
     val activeShift = viewModel.activeShift(uiState)
     val hasModalOpen = uiState.showOnboarding ||
+        uiState.showQuickRolePicker ||
         uiState.showToolsSheet ||
         uiState.showControlsSheet ||
         uiState.showPianoSheet ||
@@ -372,6 +383,7 @@ private fun VocalCorAppRoot(
         uiState.showExercisePicker ||
         uiState.showRootPicker ||
         uiState.showCustomRoutineDialog ||
+        uiState.showCustomPatternDialog ||
         uiState.showImportRoutineDialog ||
         uiState.shareRoutineTarget != null ||
         uiState.showPrivacyDialog ||
@@ -396,6 +408,8 @@ private fun VocalCorAppRoot(
             onTogglePlay = viewModel::togglePlay,
             onPlayOnce = viewModel::playOnce,
             onGiveReference = { viewModel.giveReferenceNote() },
+            onStartHoldReference = viewModel::startHoldReferenceNote,
+            onStopHoldReference = viewModel::stopHoldReferenceNote,
             onExit = { viewModel.setLecternMode(false) },
             satbDisplayMidi = { idx -> viewModel.satbDisplayMidi(uiState, idx) },
             onContinueBriefing = viewModel::continueRoutineAfterBriefing,
@@ -405,6 +419,16 @@ private fun VocalCorAppRoot(
             onNextRoutineStep = viewModel::nextRoutineStep,
             onReverseHere = viewModel::reverseHere,
             onToggleLockPitch = viewModel::toggleLockPitch,
+            zoneOfVoice = { idx -> viewModel.zoneOf(uiState.voices[idx], uiState.rootMidi, uiState) },
+            onToggleSatbVoice = viewModel::toggleSatbVoice,
+            onStepPedagogicalExercise = viewModel::stepPedagogicalExercise,
+            onContinueRecommendedExercise = viewModel::continueToRecommendedExercise,
+            onRestartPedagogicalWarmup = viewModel::restartPedagogicalWarmup,
+            onDismissFreeCompletion = viewModel::dismissFreeCompletionSummary,
+            onSelectSyllableOverride = viewModel::setSyllableOverride,
+            onToggleVowelMod = viewModel::setVowelModificationEnabled,
+            playbackAnimFlow = viewModel.playbackAnimState,
+            breathAnimFlow = viewModel.breathAnimState,
             modifier = Modifier
                 .background(MaterialTheme.colorScheme.background)
                 .paperGrainBackground(ext.isDark)
@@ -427,7 +451,10 @@ private fun VocalCorAppRoot(
                 topBar = {
                     VocalCorTopBar(
                         uiState = uiState,
-                        onRolePillClick = { viewModel.openOnboarding() },
+                        playbackAnimFlow = viewModel.playbackAnimState,
+                        breathAnimFlow = viewModel.breathAnimState,
+                        tunerVuLevelFlow = viewModel.tunerVuLevel,
+                        onRolePillClick = { viewModel.setShowQuickRolePicker(true) },
                         onLogoClick = { viewModel.giveReferenceNote() },
                         onSettingsClick = {
                             if (uiState.activeTab == AppTab.SETTINGS) viewModel.selectTab(AppTab.STUDIO)
@@ -516,35 +543,49 @@ private fun VocalCorAppRoot(
                                     onSelectTimbre = viewModel::setTimbre,
                                     onToggleBridge = { viewModel.setBridgeEnabled(!uiState.bridgeEnabled) },
                                     onSetDirectorFocus = viewModel::setDirectorFocus,
-                                    onSelectDirectorSection = viewModel::selectDirectorSection,
                                     onToggleSatbVoice = viewModel::toggleSatbVoice,
                                     onSoloSatbVoice = viewModel::soloSatbVoice,
                                     onStepPitch = viewModel::stepPitch,
                                     onTogglePlay = viewModel::togglePlay,
                                     onPlayOnce = viewModel::playOnce,
-                                    onReverseHere = viewModel::reverseHere,
                                     onGiveReference = { viewModel.giveReferenceNote() },
                                     onToggleLockPitch = viewModel::toggleLockPitch,
                                     onToggleCoach = viewModel::requestToggleCoach,
                                     onSetCoachMode = viewModel::setCoachMode,
                                     onTogglePlaySelfRecording = viewModel::togglePlaySelfRecording,
-                                    onOpenChordPad = { viewModel.setShowChordPadSheet(true) },
                                     onOpenControls = { viewModel.setShowControlsSheet(true) },
-                                    onOpenPiano = { viewModel.setShowPianoSheet(true) },
                                     onOpenTools = { viewModel.setShowToolsSheet(true) },
                                     onNextRoutineStep = viewModel::nextRoutineStep,
+                                    onPrevRoutineStep = viewModel::prevRoutineStep,
                                     onStopRoutine = viewModel::stopRoutine,
                                     satbDisplayMidi = { idx -> viewModel.satbDisplayMidi(uiState, idx) },
                                     onContinueBriefing = viewModel::continueRoutineAfterBriefing,
                                     onPlayBriefingDemo = viewModel::playRoutineBriefingDemo,
                                     onSkipBriefingStep = viewModel::skipRoutineBriefingStep,
                                     onTogglePauseBetweenSteps = viewModel::setDirectorStepPauseEnabled,
+                                    onStartHoldReference = viewModel::startHoldReferenceNote,
+                                    onStopHoldReference = viewModel::stopHoldReferenceNote,
                                     onSetBreathInhale = viewModel::setBreathInhaleBeats,
                                     onSetBreathHold = viewModel::setBreathHoldBeats,
                                     onSetBreathExhale = viewModel::setBreathExhaleBeats,
                                     onSetBreathRest = viewModel::setBreathRestBeats,
                                     onSetBreathContinuous = viewModel::setBreathContinuousMode,
-                                    onApplyBreathPreset = viewModel::applyBreathPreset
+                                    onApplyBreathPreset = viewModel::applyBreathPreset,
+                                    onAcceptBreathProgression = viewModel::acceptBreathProgressionPlus2,
+                                    onSetDirectorSessionNote = viewModel::setDirectorSessionNote,
+                                    onSaveCurrentSession = viewModel::saveCurrentSessionAsCustomRoutine,
+                                    onSetAutoDemoFirstRep = viewModel::setAutoDemoFirstRep,
+                                    onSetSatbVoiceWeight = viewModel::setSatbVoiceWeight,
+                                    onResetSatbVoiceWeights = viewModel::resetSatbVoiceWeights,
+                                    onOpenCustomPatternBuilder = { viewModel.setShowCustomPatternDialog(true) },
+                                    onStepPedagogicalExercise = viewModel::stepPedagogicalExercise,
+                                    onContinueRecommendedExercise = viewModel::continueToRecommendedExercise,
+                                    onRestartPedagogicalWarmup = viewModel::restartPedagogicalWarmup,
+                                    onDismissFreeCompletion = viewModel::dismissFreeCompletionSummary,
+                                    onSelectSyllableOverride = viewModel::setSyllableOverride,
+                                    onToggleVowelMod = viewModel::setVowelModificationEnabled,
+                                    playbackAnimFlow = viewModel.playbackAnimState,
+                                    breathAnimFlow = viewModel.breathAnimState
                                 )
 
                                 AppTab.ROUTINES -> RoutinesScreen(
@@ -556,7 +597,10 @@ private fun VocalCorAppRoot(
                                     onOpenImportDialog = { viewModel.setShowImportRoutineDialog(true) },
                                     onShareRoutine = { routine -> viewModel.setShareRoutineTarget(routine) },
                                     onDeleteCustomRoutine = viewModel::deleteCustomRoutine,
-                                    onClearHistory = viewModel::clearSessionHistory
+                                    onClearHistory = viewModel::clearSessionHistory,
+                                    onGenerateTimedRoutine = viewModel::generateTimeBoxedRoutine,
+                                    onOpenCustomPatternBuilder = { viewModel.setShowCustomPatternDialog(true) },
+                                    onDeleteCustomPattern = viewModel::deleteCustomPattern
                                 )
 
                                 AppTab.TUNER -> TunerScreen(
@@ -575,7 +619,11 @@ private fun VocalCorAppRoot(
                                     onPlayEarInterval = viewModel::playEarInterval,
                                     onSubmitEarAnswer = viewModel::submitEarAnswer,
                                     onNextEarQuestion = viewModel::nextEarQuestion,
-                                    onSetEarHarmonic = viewModel::setEarHarmonicMode
+                                    onSetEarHarmonic = viewModel::setEarHarmonicMode,
+                                    onToggleJustBlend = viewModel::toggleJustBlendDrill,
+                                    onStepJustBlendRoot = viewModel::stepJustBlendRoot,
+                                    onSetJustBlendMinor = viewModel::setJustBlendMinor,
+                                    tunerVuLevelFlow = viewModel.tunerVuLevel
                                 )
 
                                 AppTab.SETTINGS -> SettingsScreen(
@@ -613,7 +661,12 @@ private fun VocalCorAppRoot(
                                     onToggleBluetoothSpeaker = viewModel::setBluetoothSpeakerMode,
                                     onToggleMonoSpeaker = viewModel::setMonoSpeakerOutput,
                                     onSelectBluetoothLatencyMs = viewModel::setBluetoothLatencyMs,
+                                    onCalibrateBluetoothLatency = {
+                                        if (uiState.btLatencyCalibrating) viewModel.cancelBluetoothCalibration()
+                                        else viewModel.requestStartBtLatencyCalibration()
+                                    },
                                     onToggleDirectorStepPause = viewModel::setDirectorStepPauseEnabled,
+                                    onToggleAutoDemoFirstRep = viewModel::setAutoDemoFirstRep,
                                     onUpdateVoiceBound = viewModel::updateVoiceBound,
                                     onRestoreDefaults = viewModel::restoreDefaultRanges,
                                     onOpenPrivacy = { viewModel.setShowPrivacyDialog(true) }
@@ -631,7 +684,8 @@ private fun VocalCorAppRoot(
             onPickRole = viewModel::pickOnboardingRole,
             onPreviewRole = viewModel::previewRoleSample,
             onOpenRangeTest = viewModel::openOnboardingRangeTest,
-            onSkip = viewModel::dismissOnboardingSkip
+            onSkip = viewModel::dismissOnboardingSkip,
+            notation = uiState.noteNotation
         )
     }
 
@@ -639,7 +693,13 @@ private fun VocalCorAppRoot(
         ExercisePickerSheet(
             selectedIndex = uiState.exerciseIndex,
             onSelectExercise = viewModel::selectExercise,
-            onDismiss = { viewModel.setShowExercisePicker(false) }
+            onDismiss = { viewModel.setShowExercisePicker(false) },
+            exercises = uiState.allExercises,
+            onCreateCustomPattern = {
+                viewModel.setShowExercisePicker(false)
+                viewModel.setShowCustomPatternDialog(true)
+            },
+            onDeleteCustomPattern = viewModel::deleteCustomPattern
         )
     }
 
@@ -656,8 +716,18 @@ private fun VocalCorAppRoot(
 
     if (uiState.showCustomRoutineDialog) {
         CustomRoutineDialog(
+            availableExercises = uiState.allExercises,
             onSave = viewModel::saveCustomRoutine,
             onDismiss = { viewModel.setShowCustomRoutineDialog(false) }
+        )
+    }
+
+    if (uiState.showCustomPatternDialog) {
+        CustomPatternDialog(
+            onSave = viewModel::saveCustomPattern,
+            onPreviewPattern = viewModel::previewCustomPattern,
+            onStopPreview = viewModel::stopPreviewCustomPattern,
+            onDismiss = { viewModel.setShowCustomPatternDialog(false) }
         )
     }
 
@@ -675,12 +745,17 @@ private fun VocalCorAppRoot(
             routine = shareTarget,
             shareCode = shareCode,
             onCopyCode = {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Rutina VocalCor", shareCode))
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Rutina VocalCor", shareCode))
+                }
                 viewModel.setShareRoutineTarget(null)
                 coroutineScope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar("Código copiado al portapapeles.")
+                    snackbarHostState.showSnackbar(
+                        if (cm != null) "Código copiado al portapapeles."
+                        else "No se pudo acceder al portapapeles."
+                    )
                 }
             },
             onShareExternal = {
@@ -689,7 +764,14 @@ private fun VocalCorAppRoot(
                     putExtra(Intent.EXTRA_SUBJECT, "Rutina VocalCor: ${shareTarget.name}")
                     putExtra(Intent.EXTRA_TEXT, shareCode)
                 }
-                context.startActivity(Intent.createChooser(sendIntent, "Compartir rutina"))
+                try {
+                    context.startActivity(Intent.createChooser(sendIntent, "Compartir rutina"))
+                } catch (_: ActivityNotFoundException) {
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("No hay aplicación disponible para compartir texto.")
+                    }
+                }
                 viewModel.setShareRoutineTarget(null)
             },
             onDismiss = { viewModel.setShareRoutineTarget(null) }
@@ -721,6 +803,18 @@ private fun VocalCorAppRoot(
         )
     }
 
+    if (uiState.showQuickRolePicker) {
+        QuickRolePickerDialog(
+            currentRole = uiState.role,
+            onPickRole = viewModel::pickQuickRole,
+            onOpenFullOnboarding = {
+                viewModel.setShowQuickRolePicker(false)
+                viewModel.openOnboarding()
+            },
+            onDismiss = { viewModel.setShowQuickRolePicker(false) }
+        )
+    }
+
     if (uiState.showChordPadSheet) {
         ChordPadSheet(
             uiState = uiState,
@@ -728,6 +822,9 @@ private fun VocalCorAppRoot(
             onSelectRootMidi = viewModel::setChordPadRootMidi,
             onSelectQuality = viewModel::setChordPadQuality,
             onPlayFullChord = viewModel::playChordPad,
+            onPlayArpeggiatedChord = viewModel::playArpeggiatedChordPad,
+            onStartHoldChord = viewModel::startHoldChordPad,
+            onStopHoldChord = viewModel::stopHoldChordPad,
             onPlayVoice = viewModel::playChordVoicePad,
             onDismiss = { viewModel.setShowChordPadSheet(false) }
         )
@@ -746,6 +843,8 @@ private fun VocalCorAppRoot(
             onOpenLectern = { viewModel.setLecternMode(true) },
             onOpenChordPad = { viewModel.setShowChordPadSheet(true) },
             onGiveReference = { viewModel.giveReferenceNote() },
+            onStartHoldReference = viewModel::startHoldReferenceNote,
+            onStopHoldReference = viewModel::stopHoldReferenceNote,
             onPlayOnce = viewModel::playOnce,
             onToggleLockPitch = viewModel::toggleLockPitch,
             onReverseHere = viewModel::reverseHere,
@@ -765,11 +864,13 @@ private fun VocalCorAppRoot(
                 val purpose = pendingMicPurpose
                 showMicRationale = false
                 pendingMicPurpose = null
-                if (purpose == MicPurpose.TUNER) {
-                    viewModel.toggleTunerDemo()
-                } else {
-                    viewModel.setCoachMode(CoachMode.DEMO)
-                    viewModel.requestToggleCoach()
+                when (purpose) {
+                    MicPurpose.TUNER -> viewModel.toggleTunerDemo()
+                    MicPurpose.COACH -> {
+                        viewModel.setCoachMode(CoachMode.DEMO)
+                        viewModel.requestToggleCoach()
+                    }
+                    else -> if (purpose != null) viewModel.onMicPermissionDenied(purpose)
                 }
             },
             onDismiss = {
@@ -783,6 +884,109 @@ private fun VocalCorAppRoot(
 
     if (uiState.showPrivacyDialog) {
         PrivacyPolicyDialog(onDismiss = { viewModel.setShowPrivacyDialog(false) })
+    }
+}
+
+@Composable
+private fun QuickRolePickerDialog(
+    currentRole: UserRole,
+    onPickRole: (UserRole) -> Unit,
+    onOpenFullOnboarding: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    val ext = LocalVocalCorColors.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, ext.lineSubtle),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("quick_role_picker_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Cambiar rol o cuerda",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                UserRole.entries.forEach { role ->
+                    val selected = role == currentRole
+                    val dotColor = when (role) {
+                        UserRole.BASS -> ext.bass
+                        UserRole.TENOR -> ext.tenor
+                        UserRole.MEZZO -> ext.mezzo
+                        UserRole.SOPRANO -> ext.soprano
+                        UserRole.DIRECTOR -> ext.accentAmber
+                        UserRole.SOLO -> ext.inTune
+                    }
+                    Surface(
+                        onClick = { onPickRole(role) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, if (selected) ext.accentAmber else ext.lineSubtle),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("quick_role_item_${role.key}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                                Text(
+                                    text = role.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = "Seleccionado",
+                                    tint = ext.accentAmber,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = ext.lineSubtle)
+                OutlinedButton(
+                    onClick = onOpenFullOnboarding,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("quick_role_open_onboarding_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Abrir asistente inicial completo")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Cerrar")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1105,19 +1309,15 @@ private fun CelebrationOverlay(
 @Composable
 private fun VocalCorTopBar(
     uiState: VocalCorUiState,
+    playbackAnimFlow: StateFlow<PlaybackAnimState>? = null,
+    breathAnimFlow: StateFlow<BreathAnimState>? = null,
+    tunerVuLevelFlow: StateFlow<Float>? = null,
     onRolePillClick: () -> Unit,
     onLogoClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onLogoSlotPositioned: (Offset) -> Unit = {}
 ) {
     val ext = LocalVocalCorColors.current
-    val soundLevel = maxOf(uiState.studioSoundLevel, uiState.tunerVuLevel)
-    val logoLive = uiState.isPlaying || uiState.tunerMicActive || uiState.coachEnabled || soundLevel > 0.08f
-    val animatedLevel by animateFloatAsState(
-        targetValue = if (logoLive) soundLevel.coerceIn(0.18f, 1f) else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "logoPulseLevel"
-    )
     val roleDotColor = when (uiState.role) {
         UserRole.BASS -> ext.bass
         UserRole.TENOR -> ext.tenor
@@ -1153,43 +1353,18 @@ private fun VocalCorTopBar(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .onGloballyPositioned { coords ->
-                                onLogoSlotPositioned(coords.boundsInRoot().center)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (animatedLevel > 0.02f) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val r = (size.minDimension * 0.48f) + animatedLevel * 5f
-                                drawCircle(
-                                    color = ext.accentAmber.copy(alpha = 0.25f * animatedLevel),
-                                    radius = r,
-                                    style = Stroke(width = 2.4f)
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = onLogoClick,
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (logoLive) ext.accentAmber.copy(alpha = 0.16f) else ext.surfaceHigh,
-                            border = directionalBorder(accentColor = if (logoLive) ext.accentAmber else null),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .scale(1f + animatedLevel * 0.05f)
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.img_vocalcor_icon),
-                                contentDescription = stringResource(R.string.cd_tuning_fork_logo),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                            )
-                        }
-                    }
+                    VocalCorLogoPulseButton(
+                        isPlaying = uiState.isPlaying,
+                        tunerMicActive = uiState.tunerMicActive,
+                        coachEnabled = uiState.coachEnabled,
+                        fallbackStudioLevel = uiState.studioSoundLevel,
+                        fallbackTunerLevel = uiState.tunerVuLevel,
+                        playbackAnimFlow = playbackAnimFlow,
+                        breathAnimFlow = breathAnimFlow,
+                        tunerVuLevelFlow = tunerVuLevelFlow,
+                        onLogoClick = onLogoClick,
+                        onLogoSlotPositioned = onLogoSlotPositioned
+                    )
                     Column {
                         Text(
                             text = stringResource(R.string.app_name),
@@ -1258,6 +1433,75 @@ private fun VocalCorTopBar(
                 }
             }
             HorizontalDivider(color = ext.lineSubtle)
+        }
+    }
+}
+
+@Composable
+private fun VocalCorLogoPulseButton(
+    isPlaying: Boolean,
+    tunerMicActive: Boolean,
+    coachEnabled: Boolean,
+    fallbackStudioLevel: Float,
+    fallbackTunerLevel: Float,
+    playbackAnimFlow: StateFlow<PlaybackAnimState>?,
+    breathAnimFlow: StateFlow<BreathAnimState>?,
+    tunerVuLevelFlow: StateFlow<Float>?,
+    onLogoClick: () -> Unit,
+    onLogoSlotPositioned: (Offset) -> Unit
+) {
+    val ext = LocalVocalCorColors.current
+    val livePlayback = playbackAnimFlow?.collectAsStateWithLifecycle()?.value
+    val liveBreath = breathAnimFlow?.collectAsStateWithLifecycle()?.value
+    val liveTuner = tunerVuLevelFlow?.collectAsStateWithLifecycle()?.value
+    val studioLevel = maxOf(
+        livePlayback?.soundLevel ?: 0f,
+        liveBreath?.soundLevel ?: 0f,
+        fallbackStudioLevel
+    )
+    val tunerLevel = liveTuner ?: fallbackTunerLevel
+    val soundLevel = maxOf(studioLevel, tunerLevel)
+    val logoLive = isPlaying || tunerMicActive || coachEnabled || soundLevel > 0.08f
+    val animatedLevel by animateFloatAsState(
+        targetValue = if (logoLive) soundLevel.coerceIn(0.18f, 1f) else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "logoPulseLevel"
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .onGloballyPositioned { coords ->
+                onLogoSlotPositioned(coords.boundsInRoot().center)
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (animatedLevel > 0.02f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r = (size.minDimension * 0.48f) + animatedLevel * 5f
+                drawCircle(
+                    color = ext.accentAmber.copy(alpha = 0.25f * animatedLevel),
+                    radius = r,
+                    style = Stroke(width = 2.4f)
+                )
+            }
+        }
+        Surface(
+            onClick = onLogoClick,
+            shape = RoundedCornerShape(10.dp),
+            color = if (logoLive) ext.accentAmber.copy(alpha = 0.16f) else ext.surfaceHigh,
+            border = directionalBorder(accentColor = if (logoLive) ext.accentAmber else null),
+            modifier = Modifier
+                .size(48.dp)
+                .scale(1f + animatedLevel * 0.05f)
+        ) {
+            Image(
+                painter = painterResource(R.drawable.img_vocalcor_icon),
+                contentDescription = stringResource(R.string.cd_tuning_fork_logo),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+            )
         }
     }
 }

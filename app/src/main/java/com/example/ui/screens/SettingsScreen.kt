@@ -68,6 +68,15 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVocalCorColors
 import kotlin.math.roundToInt
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 private enum class SettingsPickerType {
     ROLE, TIMBRE, AMBIENCE
 }
@@ -105,7 +114,9 @@ fun SettingsScreen(
     onToggleBluetoothSpeaker: (Boolean) -> Unit = {},
     onToggleMonoSpeaker: (Boolean) -> Unit = {},
     onSelectBluetoothLatencyMs: (Int) -> Unit = {},
+    onCalibrateBluetoothLatency: () -> Unit = {},
     onToggleDirectorStepPause: (Boolean) -> Unit = {},
+    onToggleAutoDemoFirstRep: (Boolean) -> Unit = {},
     onUpdateVoiceBound: (Int, Int?, Int?) -> Unit,
     onRestoreDefaults: () -> Unit,
     onOpenPrivacy: () -> Unit,
@@ -113,6 +124,7 @@ fun SettingsScreen(
 ) {
     val ext = LocalVocalCorColors.current
     var activePicker by remember { mutableStateOf<SettingsPickerType?>(null) }
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -152,30 +164,6 @@ fun SettingsScreen(
                         tag = "settings_ambience_picker_row",
                         onClick = { activePicker = SettingsPickerType.AMBIENCE }
                     )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    Text(
-                        text = "Sistema de afinación",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ext.inkSecondary
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        TuningSystem.entries.forEachIndexed { idx, ts ->
-                            SegmentedButton(
-                                selected = uiState.tuningSystem == ts,
-                                onClick = { onSelectTuningSystem(ts) },
-                                shape = SegmentedButtonDefaults.itemShape(idx, TuningSystem.entries.size),
-                                modifier = Modifier.testTag("settings_tuning_${ts.key}")
-                            ) {
-                                Text(
-                                    text = if (ts == TuningSystem.EQUAL) "Igual (12-TET)" else "Justa (a capella)",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
 
                     HorizontalDivider(color = ext.lineSubtle)
 
@@ -226,141 +214,6 @@ fun SettingsScreen(
                         steps = 30,
                         modifier = Modifier.testTag("settings_a4_slider")
                     )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    // Banco .sf2
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Banco de sonidos (.sf2)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = uiState.customSoundFontName ?: "Motor acústico nativo VST",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (uiState.customSoundFontName != null) ext.accentAmber else ext.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                uiState.customSoundFontSummary?.let { summary ->
-                                    Text(
-                                        text = summary,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ext.inkSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (uiState.customSoundFontName != null) {
-                                IconButton(
-                                    onClick = onClearSoundFont,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("settings_sf2_clear_button")
-                                ) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Quitar SoundFont", tint = ext.outOfTune)
-                                }
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = onPickSoundFont,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_sf2_load_button"),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Icon(Icons.Filled.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (uiState.customSoundFontName != null) "Cambiar archivo .sf2" else "Cargar archivo .sf2")
-                        }
-                    }
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Mezcla Guía / Piano",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ext.inkSecondary
-                        )
-                        Text(
-                            text = "Guía ${(uiState.guideMix * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ext.accentAmber
-                        )
-                    }
-                    Slider(
-                        value = uiState.guideMix,
-                        onValueChange = onSetGuideMix,
-                        valueRange = 0.15f..0.95f,
-                        modifier = Modifier.testTag("settings_guide_mix_slider")
-                    )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    SettingsSwitchRow(
-                        title = "Coro estéreo amplio",
-                        subtitle = "Panorama coral SATB espaciado (Bajos izq. · Sopranos der.)",
-                        checked = uiState.wideStereoChoirEnabled,
-                        tag = "settings_switch_wide_stereo",
-                        onCheckedChange = onToggleWideStereoChoir
-                    )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    SettingsSwitchRow(
-                        title = "Portamento legato natural",
-                        subtitle = "Deslizamiento vocal expresivo entre intervalos ligados",
-                        checked = uiState.portamentoEnabled,
-                        tag = "settings_switch_portamento",
-                        onCheckedChange = onTogglePortamento
-                    )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    SettingsSwitchRow(
-                        title = "Metrónomo de cuenta (4 y 2)",
-                        subtitle = "Marca 4 pulsos acústicos al empezar y 2 entre ejercicios",
-                        checked = uiState.breathPulseAudioEnabled,
-                        tag = "settings_switch_breath_pulse",
-                        onCheckedChange = onToggleBreathPulse
-                    )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    SettingsSwitchRow(
-                        title = "Acorde de bienvenida al abrir",
-                        subtitle = "Sonido tenue de diapasón tras pausas largas (cada 4 h)",
-                        checked = uiState.welcomeChimeEnabled,
-                        tag = "settings_switch_welcome_chime",
-                        onCheckedChange = onToggleWelcomeChime
-                    )
-
-                    OutlinedButton(
-                        onClick = onReplayWelcomeIntro,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_replay_intro_button"),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Probar intro y acorde de bienvenida")
-                    }
                 }
             }
 
@@ -455,6 +308,34 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_bt_latency_slider")
                     )
 
+                    OutlinedButton(
+                        onClick = onCalibrateBluetoothLatency,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_bt_calibrate_button"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.btLatencyCalibrating) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (uiState.btLatencyCalibrating) "Cancelar medición"
+                            else "Medir retardo automático (3 pings)"
+                        )
+                    }
+                    uiState.btLatencyStatusText?.let { status ->
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (uiState.btLatencyCalibrating) ext.accentAmber else ext.inkSecondary,
+                            modifier = Modifier.testTag("settings_bt_calibration_status")
+                        )
+                    }
+
                     HorizontalDivider(color = ext.lineSubtle)
 
                     SettingsSwitchRow(
@@ -464,12 +345,22 @@ fun SettingsScreen(
                         tag = "settings_switch_director_pause",
                         onCheckedChange = onToggleDirectorStepPause
                     )
+
+                    HorizontalDivider(color = ext.lineSubtle)
+
+                    SettingsSwitchRow(
+                        title = "Auto-demo en 1ª repetición",
+                        subtitle = "Suena la primera pasada como guía de ejemplo antes de activar el seguimiento",
+                        checked = uiState.autoDemoFirstRep,
+                        tag = "settings_switch_auto_demo",
+                        onCheckedChange = onToggleAutoDemoFirstRep
+                    )
                 }
             }
 
-            // Grupo 2: Voz
+            // Grupo 2: Voz (esencial)
             item {
-                SettingsGroupCard(title = "Voz") {
+                SettingsGroupCard(title = "Voz y Rol") {
                     SettingPickerRow(
                         label = "Cuerda o rol activo",
                         value = uiState.role.label,
@@ -490,77 +381,6 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = ext.lineSubtle)
 
-                    // Tolerancia del afinador 10–50 cents
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Tolerancia del afinador",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Margen considerado afinado en verde",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ext.inkSecondary
-                            )
-                        }
-                        Text(
-                            text = "±${uiState.tunerToleranceCents} cents",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = ext.accentAmber
-                        )
-                    }
-                    Slider(
-                        value = uiState.tunerToleranceCents.toFloat(),
-                        onValueChange = { onSelectTunerTolerance((it / 5f).roundToInt() * 5) },
-                        valueRange = 10f..50f,
-                        steps = 7,
-                        modifier = Modifier.testTag("settings_tolerance_slider")
-                    )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    // Duración SOVT 60–90 s
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Duración de fases guiadas / SOVT",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Temporizador de encendido suave (60–90 s)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ext.inkSecondary
-                            )
-                        }
-                        Text(
-                            text = "${uiState.sovtDurationSec} s",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = ext.accentAmber
-                        )
-                    }
-                    Slider(
-                        value = uiState.sovtDurationSec.toFloat(),
-                        onValueChange = { onSelectSovtDuration((it / 5f).roundToInt() * 5) },
-                        valueRange = 60f..90f,
-                        steps = 5,
-                        modifier = Modifier.testTag("settings_sovt_duration_slider")
-                    )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
                     SettingsSwitchRow(
                         title = "Activar extensión Puente (+ Puente)",
                         subtitle = "Permite subir al agudo completo y bajar al grave profundo",
@@ -568,124 +388,10 @@ fun SettingsScreen(
                         tag = "settings_switch_bridge",
                         onCheckedChange = onToggleBridge
                     )
-
-                    HorizontalDivider(color = ext.lineSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Límites SATB y zonas de pasaje",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = onRestoreDefaults,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_restore_ranges_button")
-                        ) {
-                            Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Restaurar")
-                        }
-                    }
-                    Text(
-                        text = "Las zonas de pasaje son orientativas y editables según tu fisiología y repertorio.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.inkSecondary
-                    )
-
-                    uiState.voices.forEachIndexed { idx, v ->
-                        val vColor = v.color(ext)
-                        val zone = uiState.passaggioZones.getOrNull(idx)
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ext.surfaceHigh.copy(alpha = 0.48f),
-                            border = BorderStroke(1.dp, ext.lineSubtle)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(vColor)
-                                    )
-                                    Text(
-                                        text = v.fullName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    BoundStepper(
-                                        label = "Grave",
-                                        midi = v.loFull,
-                                        notation = uiState.noteNotation,
-                                        onStep = { delta ->
-                                            val next = (v.loFull + delta).coerceIn(NoteHelper.MIN_MIDI, v.hiFull - 1)
-                                            onUpdateVoiceBound(idx, next, null)
-                                        },
-                                        tagPrefix = "satb_lo_$idx"
-                                    )
-                                    BoundStepper(
-                                        label = "Agudo",
-                                        midi = v.hiFull,
-                                        notation = uiState.noteNotation,
-                                        onStep = { delta ->
-                                            val next = (v.hiFull + delta).coerceIn(v.loFull + 1, NoteHelper.MAX_MIDI)
-                                            onUpdateVoiceBound(idx, null, next)
-                                        },
-                                        tagPrefix = "satb_hi_$idx"
-                                    )
-                                }
-
-                                if (zone != null) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        BoundStepper(
-                                            label = "1º pasaje",
-                                            midi = zone.firstPassaggioMidi,
-                                            notation = uiState.noteNotation,
-                                            onStep = { delta -> onAdjustPassaggio(idx, false, delta) },
-                                            tagPrefix = "passaggio_1_$idx"
-                                        )
-                                        BoundStepper(
-                                            label = "2º pasaje",
-                                            midi = zone.secondPassaggioMidi,
-                                            notation = uiState.noteNotation,
-                                            onStep = { delta -> onAdjustPassaggio(idx, true, delta) },
-                                            tagPrefix = "passaggio_2_$idx"
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
-            // Grupo 3: Apariencia y pedagogía
+            // Grupo 3: Apariencia y Reproducción (esencial)
             item {
                 SettingsGroupCard(title = "Apariencia") {
                     Text(
@@ -724,63 +430,10 @@ fun SettingsScreen(
                         }
                     }
 
-                    Text(
-                        text = "Pronunciación vocálica IPA",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ext.inkSecondary
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        VowelIpaPreference.entries.forEachIndexed { idx, pref ->
-                            SegmentedButton(
-                                selected = uiState.vowelIpaPreference == pref,
-                                onClick = { onSelectVowelIpa(pref) },
-                                shape = SegmentedButtonDefaults.itemShape(idx, VowelIpaPreference.entries.size),
-                                modifier = Modifier.testTag("settings_vowel_ipa_${pref.key}")
-                            ) {
-                                Text(pref.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-
-                    if (uiState.isDirectorView) {
-                        HorizontalDivider(color = ext.lineSubtle)
-                        SettingsSwitchRow(
-                            title = "Modificación vocálica automática",
-                            subtitle = "Sugiere cobertura en agudos sobre la zona de pasaje (Director)",
-                            checked = uiState.vowelModificationEnabled,
-                            tag = "settings_switch_vowel_mod",
-                            onCheckedChange = onToggleVowelMod
-                        )
-                    }
-
-                    HorizontalDivider(color = ext.lineSubtle)
-                    SettingsSwitchRow(
-                        title = "Mostrar nivel de evidencia [A/B/C/D]",
-                        subtitle = "Etiqueta el respaldo bibliográfico en la ficha pedagógica",
-                        checked = uiState.showEvidenceLevel,
-                        tag = "settings_switch_evidence",
-                        onCheckedChange = onToggleShowEvidence
-                    )
-                    HorizontalDivider(color = ext.lineSubtle)
-                    SettingsSwitchRow(
-                        title = "Enlace armónico al modular",
-                        subtitle = "Cadencia suave I–V–I antes de cada nueva tonalidad",
-                        checked = uiState.cadenceEnabled,
-                        tag = "settings_switch_cadence",
-                        onCheckedChange = onToggleCadence
-                    )
-                    HorizontalDivider(color = ext.lineSubtle)
-                    SettingsSwitchRow(
-                        title = "Aviso armónico en saltos manuales",
-                        subtitle = "Prepara la nueva tonalidad al pulsar Grave o Agudo",
-                        checked = uiState.manualJumpAlert,
-                        tag = "settings_switch_manual_jump",
-                        onCheckedChange = onToggleManualJumpAlert
-                    )
                     HorizontalDivider(color = ext.lineSubtle)
                     SettingsSwitchRow(
                         title = "Vibración háptica",
-                        subtitle = "Respuesta táctil suave al pulsar controles y teclas",
+                        subtitle = "Respuesta táctil suave al pulsar controles y fases de aire",
                         checked = uiState.hapticEnabled,
                         tag = "settings_switch_haptic",
                         onCheckedChange = onToggleHaptic
@@ -793,6 +446,484 @@ fun SettingsScreen(
                         tag = "settings_switch_background_playback",
                         onCheckedChange = onToggleBackgroundPlayback
                     )
+                }
+            }
+
+            // Grupo 3B: Ajustes avanzados y pedagogía (colapsable)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, ext.lineSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            onClick = { advancedExpanded = !advancedExpanded },
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_advanced_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Ajustes avanzados y pedagogía",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "SoundFont .sf2, afinación, IPA, pasajes SATB y mezcla",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ext.inkSecondary
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (advancedExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = if (advancedExpanded) "Contraer" else "Expandir",
+                                    tint = ext.accentAmber
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = advancedExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                HorizontalDivider(color = ext.lineSubtle)
+
+                                Text(
+                                    text = "Sistema de afinación",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ext.inkSecondary
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    TuningSystem.entries.forEachIndexed { idx, ts ->
+                                        SegmentedButton(
+                                            selected = uiState.tuningSystem == ts,
+                                            onClick = { onSelectTuningSystem(ts) },
+                                            shape = SegmentedButtonDefaults.itemShape(idx, TuningSystem.entries.size),
+                                            modifier = Modifier.testTag("settings_tuning_${ts.key}")
+                                        ) {
+                                            Text(
+                                                text = if (ts == TuningSystem.EQUAL) "Igual (12-TET)" else "Justa (a capella)",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = ext.lineSubtle)
+
+                                // Banco .sf2
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Banco de sonidos (.sf2)",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = uiState.customSoundFontName ?: "Motor acústico nativo VST",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (uiState.customSoundFontName != null) ext.accentAmber else ext.inkSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            uiState.customSoundFontSummary?.let { summary ->
+                                                Text(
+                                                    text = summary,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = ext.inkSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (uiState.customSoundFontName != null) {
+                                            IconButton(
+                                                onClick = onClearSoundFont,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("settings_sf2_clear_button")
+                                            ) {
+                                                Icon(Icons.Filled.Close, contentDescription = "Quitar SoundFont", tint = ext.outOfTune)
+                                            }
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = onPickSoundFont,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_sf2_load_button"),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Icon(Icons.Filled.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(if (uiState.customSoundFontName != null) "Cambiar archivo .sf2" else "Cargar archivo .sf2")
+                                    }
+                                }
+
+                                HorizontalDivider(color = ext.lineSubtle)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Mezcla Guía / Piano",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ext.inkSecondary
+                                    )
+                                    Text(
+                                        text = "Guía ${(uiState.guideMix * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ext.accentAmber
+                                    )
+                                }
+                                Slider(
+                                    value = uiState.guideMix,
+                                    onValueChange = onSetGuideMix,
+                                    valueRange = 0.15f..0.95f,
+                                    modifier = Modifier.testTag("settings_guide_mix_slider")
+                                )
+
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Coro estéreo amplio",
+                                    subtitle = "Panorama coral SATB espaciado (Bajos izq. · Sopranos der.)",
+                                    checked = uiState.wideStereoChoirEnabled,
+                                    tag = "settings_switch_wide_stereo",
+                                    onCheckedChange = onToggleWideStereoChoir
+                                )
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Portamento legato natural",
+                                    subtitle = "Deslizamiento vocal expresivo entre intervalos ligados",
+                                    checked = uiState.portamentoEnabled,
+                                    tag = "settings_switch_portamento",
+                                    onCheckedChange = onTogglePortamento
+                                )
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Metrónomo de cuenta (4 y 2)",
+                                    subtitle = "Marca 4 pulsos acústicos al empezar y 2 entre ejercicios",
+                                    checked = uiState.breathPulseAudioEnabled,
+                                    tag = "settings_switch_breath_pulse",
+                                    onCheckedChange = onToggleBreathPulse
+                                )
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Acorde de bienvenida al abrir",
+                                    subtitle = "Sonido tenue de diapasón tras pausas largas (cada 4 h)",
+                                    checked = uiState.welcomeChimeEnabled,
+                                    tag = "settings_switch_welcome_chime",
+                                    onCheckedChange = onToggleWelcomeChime
+                                )
+                                OutlinedButton(
+                                    onClick = onReplayWelcomeIntro,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_replay_intro_button"),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Probar intro y acorde de bienvenida")
+                                }
+
+                                HorizontalDivider(color = ext.lineSubtle)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Tolerancia del afinador",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Margen considerado afinado en verde",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = ext.inkSecondary
+                                        )
+                                    }
+                                    Text(
+                                        text = "±${uiState.tunerToleranceCents} cents",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = ext.accentAmber
+                                    )
+                                }
+                                Slider(
+                                    value = uiState.tunerToleranceCents.toFloat(),
+                                    onValueChange = { onSelectTunerTolerance(((it / 5f).roundToInt() * 5).coerceIn(5, 50)) },
+                                    valueRange = 5f..50f,
+                                    steps = 8,
+                                    modifier = Modifier.testTag("settings_tolerance_slider")
+                                )
+
+                                HorizontalDivider(color = ext.lineSubtle)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Duración de fases guiadas / SOVT",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Temporizador de encendido suave (30–180 s)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = ext.inkSecondary
+                                        )
+                                    }
+                                    Text(
+                                        text = "${uiState.sovtDurationSec} s",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = ext.accentAmber
+                                    )
+                                }
+                                Slider(
+                                    value = uiState.sovtDurationSec.toFloat(),
+                                    onValueChange = { onSelectSovtDuration(((it / 5f).roundToInt() * 5).coerceIn(30, 180)) },
+                                    valueRange = 30f..180f,
+                                    steps = 29,
+                                    modifier = Modifier.testTag("settings_sovt_duration_slider")
+                                )
+
+                                HorizontalDivider(color = ext.lineSubtle)
+                                Text(
+                                    text = "Pronunciación vocálica IPA",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ext.inkSecondary
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    VowelIpaPreference.entries.forEachIndexed { idx, pref ->
+                                        SegmentedButton(
+                                            selected = uiState.vowelIpaPreference == pref,
+                                            onClick = { onSelectVowelIpa(pref) },
+                                            shape = SegmentedButtonDefaults.itemShape(idx, VowelIpaPreference.entries.size),
+                                            modifier = Modifier.testTag("settings_vowel_ipa_${pref.key}")
+                                        ) {
+                                            Text(pref.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Modificación vocálica automática",
+                                    subtitle = "Sugiere cobertura vocálica suave al acercarse o superar la zona de pasaje",
+                                    checked = uiState.vowelModificationEnabled,
+                                    tag = "settings_switch_vowel_mod",
+                                    onCheckedChange = onToggleVowelMod
+                                )
+
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Mostrar nivel de evidencia [A/B/C/D]",
+                                    subtitle = "Etiqueta el respaldo bibliográfico en la ficha pedagógica",
+                                    checked = uiState.showEvidenceLevel,
+                                    tag = "settings_switch_evidence",
+                                    onCheckedChange = onToggleShowEvidence
+                                )
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Enlace armónico al modular",
+                                    subtitle = "Cadencia suave I–V–I antes de cada nueva tonalidad",
+                                    checked = uiState.cadenceEnabled,
+                                    tag = "settings_switch_cadence",
+                                    onCheckedChange = onToggleCadence
+                                )
+                                HorizontalDivider(color = ext.lineSubtle)
+                                SettingsSwitchRow(
+                                    title = "Aviso armónico en saltos manuales",
+                                    subtitle = "Prepara la nueva tonalidad al pulsar Grave o Agudo",
+                                    checked = uiState.manualJumpAlert,
+                                    tag = "settings_switch_manual_jump",
+                                    onCheckedChange = onToggleManualJumpAlert
+                                )
+
+                                HorizontalDivider(color = ext.lineSubtle)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Límites SATB y zonas de pasaje",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = onRestoreDefaults,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_restore_ranges_button")
+                                    ) {
+                                        Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Restaurar")
+                                    }
+                                }
+                                Text(
+                                    text = "Las zonas de pasaje son orientativas y editables según tu fisiología y repertorio.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.inkSecondary
+                                )
+
+                                uiState.voices.forEachIndexed { idx, v ->
+                                    val vColor = v.color(ext)
+                                    val zone = uiState.passaggioZones.getOrNull(idx)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = ext.surfaceHigh.copy(alpha = 0.48f),
+                                        border = BorderStroke(1.dp, ext.lineSubtle)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(vColor)
+                                                )
+                                                Text(
+                                                    text = v.fullName,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                BoundStepper(
+                                                    label = "Grave",
+                                                    midi = v.loFull,
+                                                    minMidi = NoteHelper.MIN_MIDI,
+                                                    maxMidi = v.hiFull - 1,
+                                                    notation = uiState.noteNotation,
+                                                    onStep = { delta ->
+                                                        val next = (v.loFull + delta).coerceIn(NoteHelper.MIN_MIDI, v.hiFull - 1)
+                                                        onUpdateVoiceBound(idx, next, null)
+                                                    },
+                                                    tagPrefix = "satb_lo_$idx"
+                                                )
+                                                BoundStepper(
+                                                    label = "Agudo",
+                                                    midi = v.hiFull,
+                                                    minMidi = v.loFull + 1,
+                                                    maxMidi = NoteHelper.MAX_MIDI,
+                                                    notation = uiState.noteNotation,
+                                                    onStep = { delta ->
+                                                        val next = (v.hiFull + delta).coerceIn(v.loFull + 1, NoteHelper.MAX_MIDI)
+                                                        onUpdateVoiceBound(idx, null, next)
+                                                    },
+                                                    tagPrefix = "satb_hi_$idx"
+                                                )
+                                            }
+
+                                            if (zone != null) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    BoundStepper(
+                                                        label = "1º pasaje",
+                                                        midi = zone.firstPassaggioMidi,
+                                                        minMidi = v.loFull,
+                                                        maxMidi = zone.secondPassaggioMidi - 1,
+                                                        notation = uiState.noteNotation,
+                                                        onStep = { delta -> onAdjustPassaggio(idx, false, delta) },
+                                                        tagPrefix = "passaggio_1_$idx"
+                                                    )
+                                                    BoundStepper(
+                                                        label = "2º pasaje",
+                                                        midi = zone.secondPassaggioMidi,
+                                                        minMidi = zone.firstPassaggioMidi + 1,
+                                                        maxMidi = v.hiFull,
+                                                        notation = uiState.noteNotation,
+                                                        onStep = { delta -> onAdjustPassaggio(idx, true, delta) },
+                                                        tagPrefix = "passaggio_2_$idx"
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.progressMilestones.isNotEmpty()) {
+                item {
+                    val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.forLanguageTag("es-ES")) }
+                    SettingsGroupCard(title = "Hitos de progreso") {
+                        uiState.progressMilestones.take(5).forEachIndexed { idx, m ->
+                            if (idx > 0) HorizontalDivider(color = ext.lineSubtle)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = m.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = m.detailText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ext.inkSecondary
+                                    )
+                                }
+                                Text(
+                                    text = dateFmt.format(Date(m.timestampMs)),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ext.accentAmber
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1080,7 +1211,9 @@ private fun BoundStepper(
     midi: Int,
     notation: NoteNotation,
     onStep: (Int) -> Unit,
-    tagPrefix: String
+    tagPrefix: String,
+    minMidi: Int = NoteHelper.MIN_MIDI,
+    maxMidi: Int = NoteHelper.MAX_MIDI
 ) {
     val ext = LocalVocalCorColors.current
     Row(
@@ -1094,6 +1227,7 @@ private fun BoundStepper(
         )
         IconButton(
             onClick = { onStep(-1) },
+            enabled = midi > minMidi,
             modifier = Modifier
                 .size(48.dp)
                 .testTag("${tagPrefix}_minus")
@@ -1107,6 +1241,7 @@ private fun BoundStepper(
         )
         IconButton(
             onClick = { onStep(1) },
+            enabled = midi < maxMidi,
             modifier = Modifier
                 .size(48.dp)
                 .testTag("${tagPrefix}_plus")

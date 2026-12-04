@@ -268,6 +268,9 @@ class ChoralSynthEngine {
     @Volatile
     private var monoSpeakerMode: Boolean = false
 
+    @Volatile
+    private var duckGain: Float = 1.0f
+
     private var audioThread: Thread? = null
     private var audioTrack: AudioTrack? = null
 
@@ -276,12 +279,7 @@ class ChoralSynthEngine {
     private var selfPlayThread: Thread? = null
     private var selfPlayTrack: AudioTrack? = null
 
-    // 8-channel Householder FDN Stereo Reverb (prime millisecond delay lengths)
-    private val fdnDelaysMs = doubleArrayOf(23.1, 29.7, 37.3, 43.9, 53.3, 67.1, 79.7, 97.3)
-    private val fdnSizes = IntArray(8) { ((sampleRate * fdnDelaysMs[it]) / 1000.0).toInt().coerceAtLeast(128) }
-    private val fdnBuffers = Array(8) { i -> FloatArray(fdnSizes[i]) }
-    private val fdnCursors = IntArray(8)
-    private val fdnDamp = FloatArray(8)
+    private val reverbProcessor = FdnReverbProcessor(sampleRate)
     private var rngState: Int = 0x5A17C3
 
     // --- SoundFont API ---
@@ -321,10 +319,10 @@ class ChoralSynthEngine {
 
     private fun formantForSyllable(syllable: String): VowelFormant {
         return when (syllable.trim().uppercase()) {
-            "OO", "OH", "NO", "O" -> VowelFormant.OO
-            "EE", "E" -> VowelFormant.EE
-            "II", "I" -> VowelFormant.II
-            "UU", "U" -> VowelFormant.UU
+            "OO", "OH", "NO", "O", "DO", "MO" -> VowelFormant.OO
+            "EE", "E", "ME" -> VowelFormant.EE
+            "II", "I", "DI", "MI" -> VowelFormant.II
+            "UU", "U", "DU", "IU" -> VowelFormant.UU
             "NU" -> VowelFormant.NU
             "MU" -> VowelFormant.MU
             "VI" -> VowelFormant.VI
@@ -375,6 +373,10 @@ class ChoralSynthEngine {
 
     fun setMonoSpeakerMode(enabled: Boolean) {
         monoSpeakerMode = enabled
+    }
+
+    fun setAudioFocusDuck(ducked: Boolean) {
+        duckGain = if (ducked) 0.30f else 1.0f
     }
 
     /**
@@ -444,11 +446,7 @@ class ChoralSynthEngine {
                 return
             }
 
-            for (i in 0 until 8) {
-                fdnBuffers[i].fill(0f)
-                fdnCursors[i] = 0
-                fdnDamp[i] = 0f
-            }
+            reverbProcessor.reset()
 
             val prime = ShortArray(BUFFER_FRAMES * 4)
             track.write(prime, 0, prime.size, AudioTrack.WRITE_NON_BLOCKING)
@@ -478,7 +476,8 @@ class ChoralSynthEngine {
         freqHzOverride: Double? = null,
         glideFromFreqHz: Double? = null,
         glideDurationSec: Float = 0f,
-        releaseSec: Float = -1f
+        releaseSec: Float = -1f,
+        allowGlideOnAllTimbres: Boolean = false
     ) {
         ensureStarted()
         val now = totalSamples.get()
@@ -548,8 +547,8 @@ class ChoralSynthEngine {
                         peakGain = (volume * 0.62f).coerceIn(0.01f, 0.24f),
                         zone = pianoZone,
                         initPhase = initPhase,
-                        glideFromFreq = freq,
-                        glideSamples = 0L,
+                        glideFromFreq = if (allowGlideOnAllTimbres) glideFrom else freq,
+                        glideSamples = if (allowGlideOnAllTimbres) glideSamples else 0L,
                         customReleaseSamples = customRelSamples
                     )
                 )
@@ -580,6 +579,7 @@ class ChoralSynthEngine {
             )
         } else {
             val zone = sf2Loader.findZone(timbre, midi)
+            val applyGlide = allowGlideOnAllTimbres || timbre == TimbreType.CHOIR_VOICE || timbre == TimbreType.ORGAN
             eventQueue.add(
                 SynthEvent.AddVoice(
                     buildVoice(
@@ -598,8 +598,8 @@ class ChoralSynthEngine {
                         peakGain = volume.coerceIn(0.01f, 0.36f),
                         zone = zone,
                         initPhase = initPhase,
-                        glideFromFreq = if (timbre == TimbreType.CHOIR_VOICE || timbre == TimbreType.ORGAN) glideFrom else freq,
-                        glideSamples = if (timbre == TimbreType.CHOIR_VOICE || timbre == TimbreType.ORGAN) glideSamples else 0L,
+                        glideFromFreq = if (applyGlide) glideFrom else freq,
+                        glideSamples = if (applyGlide) glideSamples else 0L,
                         customReleaseSamples = customRelSamples
                     )
                 )
@@ -983,8 +983,10 @@ class ChoralSynthEngine {
                     if (written < 0) break
                     pos += count
                 }
-                if (selfPlayActive.get()) {
-                    Thread.sleep(120)
+                var tailMs = 0
+                while (selfPlayActive.get() && tailMs < 120) {
+                    Thread.sleep(20)
+                    tailMs += 20
                 }
             } catch (_: Throwable) {
             } finally {
@@ -1104,7 +1106,8 @@ class ChoralSynthEngine {
         val attackChoirSamples = 0.088 * srD
         val melodyReleaseSamples = 0.28 * srD
         val padReleaseSamples = 0.48 * srD
-        val fdnOut = FloatArray(8)
+        val wetOutL = FloatArray(BUFFER_FRAMES)
+        val wetOutR = FloatArray(BUFFER_FRAMES)
 
         while (running.get()) {
             val baseSample = totalSamples.get()
@@ -1219,7 +1222,7 @@ class ChoralSynthEngine {
                             } else 0f
                             p1 += step1
                             p2 += step2
-                            val out = (body + air) * v.peakGain
+                            val out = (body + air) * gain
                             mixBufL[offset + s] += out * v.panGainL
                             mixBufR[offset + s] += out * v.panGainR
                         }
@@ -1446,9 +1449,10 @@ class ChoralSynthEngine {
 
                         // Slight stretch/unison coupling between 3 strings + tiny register inharmonicity detune on 3rd string
                         val bStretch = 1.0 + v.pianoInharmonicity * 0.5
-                        val step1 = (v.freqHz * 0.99945 * TABLE_SIZE) / srD
-                        val step2 = (v.freqHz * 1.00058 * TABLE_SIZE) / srD
-                        val step3 = (v.freqHz * bStretch * TABLE_SIZE) / srD
+                        val pFreq = if (v.glideDurationSamples > 0L) effFreq else v.freqHz
+                        val step1 = (pFreq * 0.99945 * TABLE_SIZE) / srD
+                        val step2 = (pFreq * 1.00058 * TABLE_SIZE) / srD
+                        val step3 = (pFreq * bStretch * TABLE_SIZE) / srD
                         val knockStep = (180.0 * TWO_PI) / srD
 
                         var p1 = v.phase1; var p2 = v.phase2; var p3 = v.phase3
@@ -1476,7 +1480,7 @@ class ChoralSynthEngine {
                             lp += alpha * (combined - lp)
                             // Gentle unison stereo image between strings 1 & 2 (collapsed when monoSpeakerMode active)
                             val stereoSpread = if (monoSpeakerMode) 0f else (s1 - s2) * 0.08f
-                            val lowWarmBoost = if (bluetoothSpeakerMode && v.freqHz < 125.0) 1.15f else 1.0f
+                            val lowWarmBoost = if (bluetoothSpeakerMode && pFreq < 125.0) 1.15f else 1.0f
                             val outL = (lp + stereoSpread) * gain * lowWarmBoost * v.panGainL
                             val outR = (lp - stereoSpread) * gain * lowWarmBoost * v.panGainR
                             mixBufL[offset + s] += outL
@@ -1495,10 +1499,11 @@ class ChoralSynthEngine {
                         val brightnessDecay = exp(-elapsedMid / (0.85 * srD)).toFloat()
                         val tineEnv = exp(-elapsedMid / (0.085 * srD)).toFloat()
                         val alpha = (0.14f + 0.18f * brightnessDecay).coerceIn(0.08f, 0.42f)
-                        val table = if (v.freqHz < 230.0) rhodesLowTable else rhodesHighTable
-                        val step1 = (v.freqHz * 0.9993 * TABLE_SIZE) / srD
-                        val step2 = (v.freqHz * 1.0007 * TABLE_SIZE) / srD
-                        val tineStep = (v.freqHz * 7.01 * TWO_PI) / srD
+                        val rFreq = if (v.glideDurationSamples > 0L) effFreq else v.freqHz
+                        val table = if (rFreq < 230.0) rhodesLowTable else rhodesHighTable
+                        val step1 = (rFreq * 0.9993 * TABLE_SIZE) / srD
+                        val step2 = (rFreq * 1.0007 * TABLE_SIZE) / srD
+                        val tineStep = (rFreq * 7.01 * TWO_PI) / srD
 
                         var p1 = v.phase1; var p2 = v.phase2
                         var tp = v.tinePhase
@@ -1551,9 +1556,10 @@ class ChoralSynthEngine {
                         // Warm Pad (used for soft root/harmonic accompaniment bed)
                         val brightnessDecay = exp(-elapsedMid / (0.90 * srD)).toFloat()
                         val alpha = (0.10f + 0.06f * brightnessDecay).coerceIn(0.06f, 0.20f)
-                        val table = if (v.freqHz < 230.0) rhodesLowTable else rhodesHighTable
-                        val step1 = (v.freqHz * 0.9992 * TABLE_SIZE) / srD
-                        val step2 = (v.freqHz * 1.0008 * TABLE_SIZE) / srD
+                        val padFreq = if (v.glideDurationSamples > 0L) effFreq else v.freqHz
+                        val table = if (padFreq < 230.0) rhodesLowTable else rhodesHighTable
+                        val step1 = (padFreq * 0.9992 * TABLE_SIZE) / srD
+                        val step2 = (padFreq * 1.0008 * TABLE_SIZE) / srD
                         var p1 = v.phase1; var p2 = v.phase2; var lp = v.lpState
 
                         for (s in firstSampleOffset until blockLen) {
@@ -1575,68 +1581,27 @@ class ChoralSynthEngine {
                 offset += blockLen
             }
 
-            // 8-channel Householder FDN Stereo Reverb + smooth soft ceiling
-            val (wetMix, feedbackGain, dampKeep) = when (ambience) {
-                AmbienceType.DRY -> Triple(0.0f, 0.0f, 0.5f)
-                AmbienceType.STUDIO -> Triple(0.15f, 0.36f, 0.42f)
-                AmbienceType.ROOM -> Triple(0.26f, 0.56f, 0.52f)
-                AmbienceType.CATHEDRAL -> Triple(0.42f, 0.78f, 0.64f)
-            }
-            val dampNew = 1f - dampKeep
-
-            val effectiveMasterGain = if (bluetoothSpeakerMode) MASTER_GAIN * 1.32f else MASTER_GAIN
-            if (wetMix <= 0.001f) {
+            // 8-channel orthogonal DC-blocked Householder FDN Stereo Reverb + transparent headroom ceiling
+            val effectiveMasterGain = (if (bluetoothSpeakerMode) MASTER_GAIN * 1.14f else MASTER_GAIN) * duckGain
+            reverbProcessor.processBlock(
+                inL = mixBufL,
+                inR = mixBufR,
+                outL = wetOutL,
+                outR = wetOutR,
+                frameCount = BUFFER_FRAMES,
+                ambience = ambience,
+                inputGain = effectiveMasterGain
+            )
+            if (monoSpeakerMode) {
                 for (i in 0 until BUFFER_FRAMES) {
-                    val outL = softLimit(mixBufL[i] * effectiveMasterGain)
-                    val outR = softLimit(mixBufR[i] * effectiveMasterGain)
-                    if (monoSpeakerMode) {
-                        val mono = ((outL + outR) * 0.5f * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                        pcm[i * 2] = mono
-                        pcm[i * 2 + 1] = mono
-                    } else {
-                        pcm[i * 2] = (outL * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                        pcm[i * 2 + 1] = (outR * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                    }
+                    val mono = ((wetOutL[i] + wetOutR[i]) * 0.5f * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                    pcm[i * 2] = mono
+                    pcm[i * 2 + 1] = mono
                 }
             } else {
                 for (i in 0 until BUFFER_FRAMES) {
-                    val dryL = mixBufL[i] * effectiveMasterGain
-                    val dryR = mixBufR[i] * effectiveMasterGain
-
-                    var sum = 0f
-                    var wetL = 0f
-                    var wetR = 0f
-                    for (ch in 0 until 8) {
-                        val c = fdnCursors[ch]
-                        val delayed = fdnBuffers[ch][c]
-                        val filtered = fdnDamp[ch] * dampKeep + delayed * dampNew
-                        fdnDamp[ch] = filtered
-                        fdnOut[ch] = filtered
-                        sum += filtered
-                        if ((ch and 1) == 0) wetL += filtered else wetR += filtered
-                    }
-                    // Householder feedback matrix: fdnOut[ch] - (2/8) * sum
-                    val householderScale = sum * 0.25f
-                    for (ch in 0 until 8) {
-                        val input = if ((ch and 1) == 0) dryL else dryR
-                        val fb = (fdnOut[ch] - householderScale) * feedbackGain
-                        val c = fdnCursors[ch]
-                        fdnBuffers[ch][c] = input * 0.35f + fb
-                        var nc = c + 1
-                        if (nc >= fdnSizes[ch]) nc = 0
-                        fdnCursors[ch] = nc
-                    }
-
-                    val outL = softLimit(dryL + wetL * wetMix * 0.52f)
-                    val outR = softLimit(dryR + wetR * wetMix * 0.52f)
-                    if (monoSpeakerMode) {
-                        val mono = ((outL + outR) * 0.5f * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                        pcm[i * 2] = mono
-                        pcm[i * 2 + 1] = mono
-                    } else {
-                        pcm[i * 2] = (outL * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                        pcm[i * 2 + 1] = (outR * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-                    }
+                    pcm[i * 2] = (wetOutL[i] * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+                    pcm[i * 2 + 1] = (wetOutR[i] * 32000f).toInt().coerceIn(-32767, 32767).toShort()
                 }
             }
 
@@ -1666,14 +1631,6 @@ class ChoralSynthEngine {
         val i1 = (i0 + 1) and TABLE_MASK
         val frac = (phase - phase.toInt()).toFloat()
         return table[i0] + (table[i1] - table[i0]) * frac
-    }
-
-    private fun softLimit(x: Float): Float {
-        val a = abs(x)
-        if (a <= 0.82f) return x
-        val excess = (a - 0.82f) / 0.16f
-        val limited = 0.82f + 0.16f * tanh(excess.toDouble()).toFloat()
-        return if (x >= 0f) limited else -limited
     }
 
     private fun envelopeBeforeRelease(

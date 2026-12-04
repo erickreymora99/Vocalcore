@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -40,6 +41,22 @@ import com.example.ui.VocalCorUiState
 import com.example.ui.theme.LocalVocalCorColors
 import com.example.ui.theme.SerifFontFamily
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import com.example.model.DirectorFocus
+
 @Composable
 fun DirectorBriefingCard(
     uiState: VocalCorUiState,
@@ -47,18 +64,32 @@ fun DirectorBriefingCard(
     onContinuePhase: () -> Unit,
     onPlayDemo: () -> Unit,
     onGiveReference: () -> Unit,
+    onStartHoldReference: () -> Unit = {},
+    onStopHoldReference: () -> Unit = {},
     onSkipStep: () -> Unit,
     onTogglePauseBetweenSteps: (Boolean) -> Unit,
+    onSelectSyllableOverride: ((String?) -> Unit)? = null,
+    onToggleVowelMod: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalVocalCorColors.current
     val routine = uiState.activeRoutine ?: return
     val step = routine.steps.getOrNull(uiState.routineStepIndex) ?: return
     val ex = uiState.currentExercise
+    var syllableMenuOpen by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (uiState.isHoldingReference) onStopHoldReference()
+        }
+    }
+
+    val effectiveReps = ChoralMethodology.effectiveRepsForStep(step, ex, uiState.sovtDurationSec)
     val toneLabel = if (ex.isGuidedOnly) {
-        "Sin tono · ${step.durationSecOverride ?: ex.defaultGuidedSeconds} s"
+        val sec = step.durationSecOverride ?: if (ex.usesSovtTimer) uiState.sovtDurationSec else ex.defaultGuidedSeconds
+        "Sin tono · $sec s"
     } else {
-        "Inicio en ${NoteHelper.noteName(uiState.rootMidi + activeShift, uiState.noteNotation)} · ${step.steps} tonos"
+        "Inicio en ${NoteHelper.noteName(uiState.rootMidi + activeShift, uiState.noteNotation)} · $effectiveReps tonos"
     }
 
     Surface(
@@ -93,7 +124,7 @@ fun DirectorBriefingCard(
                     )
                     Column {
                         Text(
-                            text = "Explica esta fase al coro",
+                            text = if (uiState.isDirectorView) "Explica esta fase al coro" else "Prepárate para esta fase",
                             style = MaterialTheme.typography.labelLarge,
                             color = ext.accentAmber,
                             fontWeight = FontWeight.Bold
@@ -139,10 +170,10 @@ fun DirectorBriefingCard(
                 ) {
                     uiState.voices.forEachIndexed { idx, voice ->
                         val enabled = uiState.satbEnabled.getOrElse(idx) { false } &&
-                            ChoralMethodology.fitsVoicePart(voice, uiState.rootMidi + activeShift, ex, uiState.bridgeEnabled)
+                            ChoralMethodology.fitsVoicePart(voice, uiState.rootMidi, ex, uiState.effectiveBridgeEnabled)
                         val vColor = voice.color(ext)
                         val noteText = if (enabled) {
-                            NoteHelper.noteName(uiState.rootMidi + activeShift + voice.shift + firstOffset, uiState.noteNotation)
+                            NoteHelper.noteName(uiState.rootMidi + voice.shift + firstOffset, uiState.noteNotation)
                         } else {
                             "—"
                         }
@@ -175,6 +206,44 @@ fun DirectorBriefingCard(
                 }
             }
 
+            if (!ex.isGuidedOnly) {
+                val briefingVoiceIdx = uiState.soloVoiceIndex
+                    ?: uiState.role.voiceIndex
+                    ?: when {
+                        uiState.isDirectorView && uiState.directorFocus == DirectorFocus.WOMEN_ONLY -> 3
+                        uiState.isDirectorView && uiState.directorFocus == DirectorFocus.MEN_ONLY -> 1
+                        else -> null
+                    }
+                val briefingPassaggioZone = briefingVoiceIdx?.let { uiState.passaggioZones.getOrNull(it) }
+                Box {
+                    ExerciseSequenceStrip(
+                        exercise = ex,
+                        rootMidi = uiState.rootMidi,
+                        shift = activeShift,
+                        notation = uiState.noteNotation,
+                        allowVowelMod = uiState.vowelModificationEnabled,
+                        passaggioZone = briefingPassaggioZone,
+                        activeRegister = uiState.activeRegister,
+                        ipaPreference = uiState.vowelIpaPreference,
+                        syllableOverride = uiState.syllableOverride,
+                        compact = true,
+                        onSyllableMenuClick = if (onSelectSyllableOverride != null) {
+                            { syllableMenuOpen = true }
+                        } else null
+                    )
+                    if (onSelectSyllableOverride != null) {
+                        SyllableOverrideMenu(
+                            expanded = syllableMenuOpen,
+                            onDismissRequest = { syllableMenuOpen = false },
+                            syllableOverride = uiState.syllableOverride,
+                            allowVowelMod = uiState.vowelModificationEnabled,
+                            onSelectSyllableOverride = onSelectSyllableOverride,
+                            onToggleVowelMod = onToggleVowelMod
+                        )
+                    }
+                }
+            }
+
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = ext.surfaceHigh.copy(alpha = 0.72f),
@@ -197,6 +266,12 @@ fun DirectorBriefingCard(
                         label = if (uiState.isDirectorView) "Gesto de dirección" else "Cuida",
                         body = if (uiState.isDirectorView) ex.dirAvoid else ex.avoid
                     )
+                    if (uiState.isDirectorView && ex.dirWatchOut.isNotBlank()) {
+                        BriefingLine(
+                            label = "Qué vigilar",
+                            body = ex.effectiveDirWatchOut
+                        )
+                    }
                 }
             }
 
@@ -207,18 +282,59 @@ fun DirectorBriefingCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!ex.isGuidedOnly) {
-                    OutlinedButton(
-                        onClick = onGiveReference,
+                    val holding = uiState.isHoldingReference
+                    Surface(
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        color = if (holding) ext.accentAmber.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (holding) ext.accentAmber else ext.lineAccessible),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("briefing_reference_button")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Nota de referencia. Toca para oír o mantén pulsado para sostener."
+                                onClick {
+                                    onGiveReference()
+                                    true
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    val quickRelease = withTimeoutOrNull(200L) {
+                                        waitForUpOrCancellation()
+                                    }
+                                    if (quickRelease != null) {
+                                        onGiveReference()
+                                    } else {
+                                        onStartHoldReference()
+                                        waitForUpOrCancellation()
+                                        onStopHoldReference()
+                                    }
+                                }
+                            }
                     ) {
-                        Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Nota ref.", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = if (holding) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (holding) "Sonando…" else "Nota ref.",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (holding) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 OutlinedButton(

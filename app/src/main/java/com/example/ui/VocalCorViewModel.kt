@@ -13,6 +13,7 @@ import com.example.audio.PlaybackBridge
 import com.example.audio.PlaybackForegroundService
 import com.example.data.PreferencesRepository
 import com.example.data.StoredSettings
+import com.example.data.local.ProgressMilestoneEntity
 import com.example.data.local.SessionRecordEntity
 import com.example.data.local.VocalCorDatabase
 import com.example.data.local.VocalCorLocalRepository
@@ -25,6 +26,7 @@ import com.example.model.ChoralMethodology
 import com.example.model.ChordQuality
 import com.example.model.CoachMode
 import com.example.model.DirectorFocus
+import com.example.model.ExerciseEvent
 import com.example.model.ExerciseStyle
 import com.example.model.GuideVoiceMode
 import com.example.model.NoteHelper
@@ -56,6 +58,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -67,7 +70,7 @@ import kotlin.math.sin
 enum class CuePhase { IDLE, BREATH, SING, LISTEN }
 enum class CoachStatus { NEUTRAL, OK, UP, DOWN, OCT }
 enum class VerdictState { NEUTRAL, OK, BAD }
-enum class MicPurpose { TUNER, COACH, RANGE_TEST }
+enum class MicPurpose { TUNER, COACH, RANGE_TEST, BT_CALIBRATION, JUST_BLEND }
 
 enum class EarInterval(val semitones: Int, val label: String, val shortLabel: String) {
     MINOR_2(1, "2ª menor", "2m"),
@@ -86,6 +89,19 @@ data class CoachSample(
     val diffSemitones: Float
 )
 
+data class PlaybackAnimState(
+    val animActive: Boolean = false,
+    val currentBeat: Float = -1f,
+    val inSing: Boolean = false,
+    val prepProgress: Float = 0f,
+    val soundLevel: Float = 0f
+)
+
+data class BreathAnimState(
+    val phaseProgress: Float = 0f,
+    val soundLevel: Float = 0f
+)
+
 data class VocalCorUiState(
     val activeTab: AppTab = AppTab.STUDIO,
     val showOnboarding: Boolean = false,
@@ -96,7 +112,9 @@ data class VocalCorUiState(
     val showExercisePicker: Boolean = false,
     val showRootPicker: Boolean = false,
     val showCustomRoutineDialog: Boolean = false,
+    val showCustomPatternDialog: Boolean = false,
     val showImportRoutineDialog: Boolean = false,
+    val showQuickRolePicker: Boolean = false,
     val shareRoutineTarget: VocalRoutine? = null,
     val isLecternMode: Boolean = false,
     val showPrivacyDialog: Boolean = false,
@@ -167,6 +185,8 @@ data class VocalCorUiState(
     val routineStepRepeatCount: Int = 0,
     val previewRoutine: VocalRoutine? = null,
     val customRoutines: List<VocalRoutine> = emptyList(),
+    val customExercises: List<VocalExercise> = emptyList(),
+    val progressMilestones: List<ProgressMilestoneEntity> = emptyList(),
     val sessionHistory: List<SessionRecordEntity> = emptyList(),
     val dirAlertText: String = "",
     val dirAlertLevel: AlertLevel = AlertLevel.INFO,
@@ -221,8 +241,10 @@ data class VocalCorUiState(
     val sovtDurationSec: Int = 75,
     val showEvidenceLevel: Boolean = false,
     val vowelIpaPreference: VowelIpaPreference = VowelIpaPreference.PURE_ES,
-    val vowelModificationEnabled: Boolean = false,
+    val vowelModificationEnabled: Boolean = true,
     val passaggioZones: List<PassaggioZone> = ChoralCatalog.defaultPassaggioZones,
+    val autoDemoFirstRep: Boolean = false,
+    val satbVoiceWeights: List<Float> = listOf(1.0f, 1.0f, 1.0f, 1.0f),
     val guidedTimerRemainingSec: Int = 0,
     val guidedTimerTotalSec: Int = 0,
     // Corneta Bluetooth, pausa de director y ciclo respiratorio personalizable
@@ -230,7 +252,7 @@ data class VocalCorUiState(
     val monoSpeakerOutput: Boolean = false,
     val bluetoothLatencyMs: Int = 180,
     val bluetoothOutputDetected: Boolean = false,
-    val directorStepPauseEnabled: Boolean = true,
+    val directorStepPauseEnabled: Boolean = false,
     val routineWaitingForDirector: Boolean = false,
     val breathInhaleBeats: Int = 4,
     val breathHoldBeats: Int = 2,
@@ -240,10 +262,27 @@ data class VocalCorUiState(
     val breathPhase: BreathPhase = BreathPhase.IDLE,
     val breathPhaseBeat: Int = 0,
     val breathPhaseTotalBeats: Int = 4,
-    val breathPhaseProgress: Float = 0f
+    val breathPhaseProgress: Float = 0f,
+    val breathCompletedCycles: Int = 0,
+    val directorSessionNote: String = "",
+    val isHoldingReference: Boolean = false,
+    val btLatencyCalibrating: Boolean = false,
+    val btLatencyStatusText: String? = null,
+    val justBlendActive: Boolean = false,
+    val justBlendMinor: Boolean = false,
+    val justBlendRootMidi: Int = 48,
+    val justBlendCents: Float? = null,
+    val justBlendInTune: Boolean = false,
+    val nextForecastText: String = "",
+    val nextForecastLevel: AlertLevel = AlertLevel.INFO,
+    val satbPredictiveStatuses: List<ChoralMethodology.SatbPredictiveStatus> = emptyList(),
+    val freeCompletionSummary: ChoralMethodology.NextExerciseRecommendation? = null,
+    val syllableOverride: String? = null
 ) {
-    val currentExercise: VocalExercise get() = ChoralCatalog.exercises[exerciseIndex]
+    val allExercises: List<VocalExercise> get() = ChoralCatalog.exercises + customExercises
+    val currentExercise: VocalExercise get() = allExercises.getOrElse(exerciseIndex) { ChoralCatalog.exercises.first() }
     val isDirectorView: Boolean get() = role == UserRole.DIRECTOR || showSatb
+    val effectiveBridgeEnabled: Boolean get() = bridgeEnabled || (activeRoutine != null && currentExercise.isExtensionPhase)
 }
 
 class VocalCorViewModel(application: Application) : AndroidViewModel(application) {
@@ -256,6 +295,15 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(VocalCorUiState())
     val uiState: StateFlow<VocalCorUiState> = _uiState.asStateFlow()
+
+    private val _playbackAnimState = MutableStateFlow(PlaybackAnimState())
+    val playbackAnimState: StateFlow<PlaybackAnimState> = _playbackAnimState.asStateFlow()
+
+    private val _breathAnimState = MutableStateFlow(BreathAnimState())
+    val breathAnimState: StateFlow<BreathAnimState> = _breathAnimState.asStateFlow()
+
+    private val _tunerVuLevel = MutableStateFlow(0f)
+    val tunerVuLevel: StateFlow<Float> = _tunerVuLevel.asStateFlow()
 
     private val bluetoothAudioController = BluetoothAudioController(
         context = appContext,
@@ -280,6 +328,9 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(bluetoothOutputDetected = connected) }
             val st = _uiState.value
             synth.setBluetoothSpeakerMode(st.bluetoothSpeakerMode || connected)
+        },
+        onAudioFocusDuck = { ducked ->
+            synth.setAudioFocusDuck(ducked)
         }
     )
 
@@ -296,6 +347,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     private var animJob: Job? = null
     private var demoJob: Job? = null
     private var coachDemoJob: Job? = null
+    private var btCalibrationJob: Job? = null
     private var previousRootForTransition: Int? = null
     private var runToken: Long = 0L
 
@@ -321,7 +373,9 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     private var sessionStartMs: Long = 0L
     private var sessionAccuracySum: Int = 0
     private var sessionAccuracyCount: Int = 0
+    private var lastCoachPhrasePct: Int? = null
     private var welcomeChimeHandled = false
+    private var lastAccuracyMilestoneMs: Long = 0L
 
     private val _notificationPermissionRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
     val notificationPermissionRequests: SharedFlow<Unit> = _notificationPermissionRequests.asSharedFlow()
@@ -343,6 +397,22 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             localRepo.customRoutines.collect { custom ->
                 _uiState.update { it.copy(customRoutines = custom) }
+            }
+        }
+        viewModelScope.launch {
+            localRepo.customPatterns.collect { patterns ->
+                _uiState.update { s ->
+                    val maxIdx = (ChoralCatalog.exercises.size + patterns.size - 1).coerceAtLeast(0)
+                    s.copy(
+                        customExercises = patterns,
+                        exerciseIndex = s.exerciseIndex.coerceIn(0, maxIdx)
+                    ).withRangeBounds()
+                }
+            }
+        }
+        viewModelScope.launch {
+            localRepo.recentMilestones.collect { milestones ->
+                _uiState.update { it.copy(progressMilestones = milestones) }
             }
         }
         viewModelScope.launch {
@@ -405,17 +475,30 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     breathHoldBeats = saved.breathHoldBeats,
                     breathExhaleBeats = saved.breathExhaleBeats,
                     breathRestBeats = saved.breathRestBeats,
-                    breathContinuousMode = saved.breathContinuousMode
+                    breathContinuousMode = saved.breathContinuousMode,
+                    breathCompletedCycles = saved.breathCompletedCycles,
+                    directorSessionNote = saved.directorSessionNote,
+                    tunerToleranceCents = saved.tunerToleranceCents,
+                    tunerShowAfterPhrase = saved.tunerShowAfterPhrase,
+                    sovtDurationSec = saved.sovtDurationSec,
+                    showEvidenceLevel = saved.showEvidenceLevel,
+                    vowelIpaPreference = saved.vowelIpaPreference,
+                    vowelModificationEnabled = saved.vowelModificationEnabled,
+                    passaggioZones = saved.passaggioZones,
+                    autoDemoFirstRep = saved.autoDemoFirstRep,
+                    satbVoiceWeights = saved.satbVoiceWeights
                 )
-                val comfort = comfortRootFor(base)
-                val act = base.voices.mapIndexed { i, v -> base.satbEnabled[i] && fits(v, comfort, base) }
-                val (aTxt, aLvl) = computeAlert(base, comfort, act, act, false)
-                base.copy(
+                val safeIndex = base.exerciseIndex.coerceIn(0, base.allExercises.lastIndex)
+                val clampedBase = if (safeIndex != base.exerciseIndex) base.copy(exerciseIndex = safeIndex) else base
+                val comfort = comfortRootFor(clampedBase)
+                val act = clampedBase.voices.mapIndexed { i, v -> clampedBase.satbEnabled[i] && fits(v, comfort, clampedBase) }
+                val (aTxt, aLvl) = computeAlert(clampedBase, comfort, act, act, false)
+                clampedBase.copy(
                     rootMidi = comfort,
                     chordPadRootMidi = (comfort / 12) * 12,
                     sweepStartMidi = comfort,
-                    tunerTargetMidi = comfort + activeShift(base, comfort),
-                    activeSyllable = base.currentExercise.events.firstOrNull()?.syllable ?: "BRRR",
+                    tunerTargetMidi = comfort + activeShift(clampedBase, comfort),
+                    activeSyllable = clampedBase.currentExercise.events.firstOrNull()?.syllable ?: "BRRR",
                     dirAlertText = aTxt,
                     dirAlertLevel = aLvl
                 ).withRangeBounds()
@@ -445,12 +528,14 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         animJob?.cancel()
         demoJob?.cancel()
         coachDemoJob?.cancel()
+        btCalibrationJob?.cancel()
         pitchDetector.clearCapturedAudio()
         pitchDetector.stop()
         synth.shutdown()
     }
 
     fun onAppPaused() {
+        stopAllHeldReferences()
         val s = _uiState.value
         val keepRunning = s.isPlaying && s.backgroundPlaybackEnabled
         if (!keepRunning) {
@@ -468,6 +553,13 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 stopMicInternal()
             }
         }
+    }
+
+    private fun stopAllHeldReferences() {
+        if (_uiState.value.isHoldingReference) {
+            stopHoldReferenceNote()
+        }
+        stopHoldChordPad()
     }
 
     private fun triggerHaptic(ms: Int = 10) {
@@ -526,7 +618,18 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     breathHoldBeats = s.breathHoldBeats,
                     breathExhaleBeats = s.breathExhaleBeats,
                     breathRestBeats = s.breathRestBeats,
-                    breathContinuousMode = s.breathContinuousMode
+                    breathContinuousMode = s.breathContinuousMode,
+                    breathCompletedCycles = s.breathCompletedCycles,
+                    directorSessionNote = s.directorSessionNote,
+                    tunerToleranceCents = s.tunerToleranceCents,
+                    tunerShowAfterPhrase = s.tunerShowAfterPhrase,
+                    sovtDurationSec = s.sovtDurationSec,
+                    showEvidenceLevel = s.showEvidenceLevel,
+                    vowelIpaPreference = s.vowelIpaPreference,
+                    vowelModificationEnabled = s.vowelModificationEnabled,
+                    passaggioZones = s.passaggioZones,
+                    autoDemoFirstRep = s.autoDemoFirstRep,
+                    satbVoiceWeights = s.satbVoiceWeights
                 )
             )
         }
@@ -643,7 +746,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun setBreathExhaleBeats(beats: Int) {
         triggerHaptic(6)
-        _uiState.update { it.copy(breathExhaleBeats = beats.coerceIn(4, 16)) }
+        _uiState.update { it.copy(breathExhaleBeats = beats.coerceIn(4, 24)) }
         persist()
         maybeRestartBreathPlayback()
     }
@@ -668,12 +771,42 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 breathInhaleBeats = inhale.coerceIn(2, 8),
                 breathHoldBeats = hold.coerceIn(0, 8),
-                breathExhaleBeats = exhale.coerceIn(4, 16),
+                breathExhaleBeats = exhale.coerceIn(4, 24),
                 breathRestBeats = rest.coerceIn(1, 4)
             )
         }
         persist()
         maybeRestartBreathPlayback()
+    }
+
+    fun acceptBreathProgressionPlus2() {
+        val current = _uiState.value.breathExhaleBeats
+        val next = (current + 2).coerceIn(4, 24)
+        if (next == current) {
+            emitToast("Ya estás en el máximo avanzado de 24 tiempos.")
+            return
+        }
+        triggerHaptic(14)
+        _uiState.update { it.copy(breathExhaleBeats = next) }
+        persist()
+        maybeRestartBreathPlayback()
+        if (next >= 12) {
+            viewModelScope.launch {
+                localRepo.recordMilestone(
+                    kind = "BREATH",
+                    title = "Control de aire: $next tiempos",
+                    metricValue = next,
+                    detailText = "Exhalación sostenida en /s/-/ʃ/ ampliada hasta $next pulsos."
+                )
+            }
+        }
+        emitToast("Capacidad de aire ampliada a $next tiempos.")
+    }
+
+    fun setDirectorSessionNote(note: String) {
+        val clean = note.take(180)
+        _uiState.update { it.copy(directorSessionNote = clean) }
+        persist()
     }
 
     fun consumeCelebration() {
@@ -700,10 +833,10 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     // --- Domain Helpers ---
     fun fits(v: VoicePart, root: Int, s: VocalCorUiState = _uiState.value): Boolean =
-        ChoralMethodology.fitsVoicePart(v, root, s.currentExercise, s.bridgeEnabled)
+        ChoralMethodology.fitsVoicePart(v, root, s.currentExercise, s.effectiveBridgeEnabled)
 
     fun zoneOf(v: VoicePart, root: Int, s: VocalCorUiState = _uiState.value): VoiceZoneStatus =
-        ChoralMethodology.zoneOfVoicePart(v, root, s.currentExercise, s.bridgeEnabled)
+        ChoralMethodology.zoneOfVoicePart(v, root, s.currentExercise, s.effectiveBridgeEnabled)
 
     fun anyFit(root: Int, s: VocalCorUiState = _uiState.value): Boolean =
         ChoralMethodology.anyVoiceFits(
@@ -714,7 +847,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             role = s.role,
             guideMode = s.guideMode,
             exercise = s.currentExercise,
-            bridgeEnabled = s.bridgeEnabled
+            bridgeEnabled = s.effectiveBridgeEnabled
         )
 
     fun activeShift(s: VocalCorUiState = _uiState.value, root: Int = s.rootMidi): Int {
@@ -769,17 +902,32 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             return VocalRegister.OUT_OF_RANGE to VocalRegister.OUT_OF_RANGE.tip
         }
         val activeVoices = candidateIndices.map { s.voices[it] }
-        val highBridge = activeVoices.any { zoneOf(it, root, s) == VoiceZoneStatus.HIGH_BRIDGE }
-        val lowBridge = activeVoices.any { zoneOf(it, root, s) == VoiceZoneStatus.LOW_BRIDGE }
-        val headZone = activeVoices.any { v -> (root + v.shift + ex.maxOffset) > v.hiComfort + 2 }
-        val mixZone = activeVoices.any { v -> (root + v.shift + ex.maxOffset) >= v.hiComfort - 2 }
-        val chestLow = activeVoices.any { v -> (root + v.shift + ex.minOffset) <= v.loComfort + 3 }
+        val bridgeOn = s.effectiveBridgeEnabled
+        val registers = activeVoices.map { v ->
+            val zone = s.passaggioZones.getOrElse(v.index) { ChoralCatalog.defaultPassaggioZones[v.index] }
+            val maxSung = root + v.shift + ex.maxOffset
+            val minSung = root + v.shift + ex.minOffset
+            val baseReg = ChoralMethodology.classifyRegister(maxSung, minSung, v, zone)
+            when {
+                baseReg == VocalRegister.OUT_OF_RANGE && bridgeOn && fits(v, root, s) -> {
+                    when {
+                        maxSung >= zone.secondPassaggioMidi -> VocalRegister.HEAD
+                        maxSung >= zone.firstPassaggioMidi -> VocalRegister.PASSAGGIO
+                        minSung < v.loComfort -> VocalRegister.CHEST_LOW
+                        else -> VocalRegister.MIXED
+                    }
+                }
+                baseReg == VocalRegister.MIXED && zoneOf(v, root, s) == VoiceZoneStatus.HIGH_BRIDGE -> VocalRegister.PASSAGGIO
+                else -> baseReg
+            }
+        }
 
         val register = when {
-            headZone && s.bridgeEnabled -> VocalRegister.HEAD
-            highBridge -> VocalRegister.PASSAGGIO
-            mixZone -> VocalRegister.MIXED
-            lowBridge || chestLow -> VocalRegister.CHEST_LOW
+            VocalRegister.OUT_OF_RANGE in registers -> VocalRegister.OUT_OF_RANGE
+            VocalRegister.HEAD in registers -> VocalRegister.HEAD
+            VocalRegister.PASSAGGIO in registers -> VocalRegister.PASSAGGIO
+            VocalRegister.MIXED in registers -> VocalRegister.MIXED
+            VocalRegister.CHEST_LOW in registers -> VocalRegister.CHEST_LOW
             else -> VocalRegister.CHEST_MID
         }
         val detail = if (s.isDirectorView) {
@@ -793,11 +941,29 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     private fun VocalCorUiState.withRangeBounds(): VocalCorUiState {
         val (reg, summary) = computeRegisterInfo(this, rootMidi)
+        val forecast = ChoralMethodology.forecastNextModulation(
+            rootMidi = rootMidi,
+            currentDirection = currentDirection,
+            stepSemitones = stepSemitones,
+            sweepDirection = sweepDirection,
+            bridgeEnabled = effectiveBridgeEnabled,
+            voices = voices,
+            satbEnabled = satbEnabled,
+            isDirectorView = isDirectorView,
+            role = role,
+            guideMode = guideMode,
+            exercise = currentExercise,
+            lockPitch = lockPitch,
+            notation = noteNotation
+        )
         return copy(
             sweepMinRoot = minFittingRoot(this),
             sweepMaxRoot = maxFittingRoot(this),
             activeRegister = reg,
-            registerSummary = summary
+            registerSummary = summary,
+            nextForecastText = forecast.summaryText,
+            nextForecastLevel = forecast.alertLevel,
+            satbPredictiveStatuses = forecast.perVoice
         )
     }
 
@@ -810,7 +976,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             guideMode = s.guideMode,
             exercise = s.currentExercise,
             sweepDirection = s.sweepDirection,
-            bridgeEnabled = s.bridgeEnabled
+            bridgeEnabled = s.effectiveBridgeEnabled
         )
 
     private fun computeAlert(
@@ -827,7 +993,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     VoiceZoneStatus.HIGH_BRIDGE -> "Puente: ${s.voices[vi].highBridgeMsg}" to AlertLevel.WARN
                     VoiceZoneStatus.LOW_BRIDGE -> "Puente: ${s.voices[vi].lowBridgeMsg}" to AlertLevel.WARN
                     else -> {
-                        if (!s.bridgeEnabled && !anyFit(root + s.currentDirection * s.stepSemitones, s)) {
+                        if (!s.effectiveBridgeEnabled && !anyFit(root + s.currentDirection * s.stepSemitones, s)) {
                             "Tope cómodo · Pulsa «+ Puente» si desean seguir" to AlertLevel.ENTER
                         } else {
                             "" to AlertLevel.INFO
@@ -854,7 +1020,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         val still = s.voices.indices.filter { i -> s.satbEnabled[i] && newAct[i] }.map { s.voices[it].shortName }
         val nextR = root + s.currentDirection * s.stepSemitones
 
-        if (!s.bridgeEnabled && !anyFit(nextR, s) && still.isNotEmpty()) {
+        if (!s.effectiveBridgeEnabled && !anyFit(nextR, s) && still.isNotEmpty()) {
             return "Tope cómodo · Toca «+ Puente» para extensión completa" to AlertLevel.ENTER
         }
         if (stopped.isNotEmpty()) {
@@ -872,6 +1038,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     // --- Navigation & Modals ---
     fun selectTab(tab: AppTab) {
         triggerHaptic(8)
+        stopAllHeldReferences()
         _uiState.update { it.copy(activeTab = tab) }
     }
 
@@ -939,6 +1106,17 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(showPrivacyDialog = show) }
     }
 
+    fun setShowQuickRolePicker(show: Boolean) {
+        _uiState.update { it.copy(showQuickRolePicker = show) }
+    }
+
+    fun pickQuickRole(role: UserRole) {
+        triggerHaptic(12)
+        setRole(role, applyDefaults = true)
+        _uiState.update { it.copy(showQuickRolePicker = false) }
+        emitToast("Rol activo: ${role.label}")
+    }
+
     fun previewRoleSample(role: UserRole) {
         triggerHaptic(8)
         val s = _uiState.value
@@ -972,13 +1150,13 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     next = next.copy(showSatb = true, showPiano = false, showControls = false, satbEnabled = listOf(true, true, true, true), directorStepPauseEnabled = true)
                 }
                 UserRole.SOLO -> if (applyDefaults) {
-                    next = next.copy(showSatb = false, showPiano = false, showControls = false)
+                    next = next.copy(showSatb = false, showPiano = false, showControls = false, directorStepPauseEnabled = false)
                 }
                 else -> {
                     val vi = role.voiceIndex ?: 1
                     next = next.copy(guideMode = if (vi >= 2) GuideVoiceMode.WOMEN else GuideVoiceMode.MEN)
                     if (applyDefaults) {
-                        next = next.copy(showSatb = false, showPiano = false, showControls = false)
+                        next = next.copy(showSatb = false, showPiano = false, showControls = false, directorStepPauseEnabled = false)
                     }
                 }
             }
@@ -1003,14 +1181,15 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun setNoteNotation(notation: NoteNotation) {
         triggerHaptic(8)
-        _uiState.update { it.copy(noteNotation = notation) }
+        _uiState.update { it.copy(noteNotation = notation).withRangeBounds() }
         persist()
     }
 
     fun setTimbre(timbre: TimbreType) {
         _uiState.update { it.copy(timbre = timbre) }
         persist()
-        if (!_uiState.value.isPlaying) playOnce()
+        val s = _uiState.value
+        if (!s.isPlaying && !s.currentExercise.isGuidedOnly) playOnce()
     }
 
     fun setAmbience(ambience: AmbienceType) {
@@ -1085,7 +1264,8 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setTunerToleranceCents(cents: Int) {
-        _uiState.update { it.copy(tunerToleranceCents = cents.coerceIn(10, 50)) }
+        _uiState.update { it.copy(tunerToleranceCents = cents.coerceIn(5, 50)) }
+        persist()
     }
 
     fun setTunerShowAfterPhrase(enabled: Boolean) {
@@ -1095,22 +1275,65 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 tunerDelayedSummaryText = if (!enabled) null else it.tunerDelayedSummaryText
             )
         }
+        persist()
     }
 
     fun setSovtDurationSec(sec: Int) {
-        _uiState.update { it.copy(sovtDurationSec = sec.coerceIn(60, 90)) }
+        _uiState.update { it.copy(sovtDurationSec = sec.coerceIn(30, 180)) }
+        persist()
     }
 
     fun setShowEvidenceLevel(enabled: Boolean) {
         _uiState.update { it.copy(showEvidenceLevel = enabled) }
+        persist()
     }
 
     fun setVowelIpaPreference(pref: VowelIpaPreference) {
         _uiState.update { it.copy(vowelIpaPreference = pref) }
+        persist()
     }
 
     fun setVowelModificationEnabled(enabled: Boolean) {
         _uiState.update { it.copy(vowelModificationEnabled = enabled) }
+        persist()
+    }
+
+    fun setSyllableOverride(syllable: String?) {
+        val clean = syllable?.trim()?.takeIf { it.isNotEmpty() }
+        _uiState.update { s ->
+            val firstSyl = s.currentExercise.events.firstOrNull()?.syllable ?: "BRRR"
+            s.copy(
+                syllableOverride = clean,
+                activeSyllable = clean ?: firstSyl
+            )
+        }
+    }
+
+    fun setAutoDemoFirstRep(enabled: Boolean) {
+        triggerHaptic(8)
+        _uiState.update { it.copy(autoDemoFirstRep = enabled) }
+        persist()
+        emitToast(
+            if (enabled) "Auto-demo: 1ª repetición con guía y siguientes solo acompañamiento."
+            else "Guía vocal activa en todas las repeticiones."
+        )
+    }
+
+    fun setSatbVoiceWeight(voiceIndex: Int, weight: Float) {
+        if (voiceIndex !in 0..3) return
+        _uiState.update { s ->
+            val updated = s.satbVoiceWeights.toMutableList()
+            while (updated.size < 4) updated.add(1.0f)
+            updated[voiceIndex] = weight.coerceIn(0.25f, 1.35f)
+            s.copy(satbVoiceWeights = updated)
+        }
+        persist()
+    }
+
+    fun resetSatbVoiceWeights() {
+        triggerHaptic(8)
+        _uiState.update { it.copy(satbVoiceWeights = listOf(1.0f, 1.0f, 1.0f, 1.0f)) }
+        persist()
     }
 
     fun adjustPassaggioZone(voiceIndex: Int, isSecond: Boolean, deltaSemitones: Int) {
@@ -1124,8 +1347,9 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 val nextFirst = (cur.firstPassaggioMidi + deltaSemitones).coerceIn(48, cur.secondPassaggioMidi - 2)
                 cur.copy(firstPassaggioMidi = nextFirst)
             }
-            s.copy(passaggioZones = updated)
+            s.copy(passaggioZones = updated).withRangeBounds()
         }
+        persist()
     }
 
     fun setBridgeEnabled(enabled: Boolean) {
@@ -1323,7 +1547,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             if (newLo != null && lo >= hi) hi = (lo + 1).coerceAtMost(84)
             if (newHi != null && hi <= lo) lo = (hi - 1).coerceAtLeast(NoteHelper.MIN_MIDI)
             updated[voiceIndex] = v.copy(loFull = lo, hiFull = hi)
-            s.copy(voices = updated)
+            s.copy(voices = updated).withRangeBounds()
         }
         persist()
     }
@@ -1333,16 +1557,18 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             val restored = s.voices.mapIndexed { i, v ->
                 v.copy(loFull = ChoralCatalog.defaultVoices[i].loFull, hiFull = ChoralCatalog.defaultVoices[i].hiFull)
             }
-            s.copy(voices = restored)
+            s.copy(voices = restored).withRangeBounds()
         }
         persist()
         emitToast("Rangos restaurados.")
     }
 
     fun selectExercise(index: Int) {
+        stopAllHeldReferences()
+        lastCoachPhrasePct = null
         _uiState.update { s ->
             val next = s.copy(
-                exerciseIndex = index.coerceIn(0, ChoralCatalog.exercises.lastIndex),
+                exerciseIndex = index.coerceIn(0, s.allExercises.lastIndex),
                 activeRoutine = null,
                 routineStepIndex = 0,
                 routineStepRepeatCount = 0,
@@ -1350,7 +1576,9 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 lockPitch = false,
                 sweepHasReversedDown = (s.sweepDirection == SweepDirection.DOWN),
                 sweepCompletedCycle = false,
-                currentDirection = if (s.sweepDirection == SweepDirection.DOWN) -1 else 1
+                currentDirection = if (s.sweepDirection == SweepDirection.DOWN) -1 else 1,
+                freeCompletionSummary = null,
+                syllableOverride = null
             )
             val comfort = comfortRootFor(next)
             val act = next.voices.indices.map { i -> next.satbEnabled[i] && fits(next.voices[i], comfort, next) }
@@ -1365,12 +1593,77 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             ).withRangeBounds()
         }
         persist()
-        if (_uiState.value.isPlaying) {
+        val sAfter = _uiState.value
+        if (sAfter.currentExercise.isGuidedOnly && sAfter.coachEnabled) {
+            stopMicInternal()
+        }
+        if (sAfter.isPlaying) {
             sequenceJob?.cancel()
             launchCurrentPattern()
         } else {
             cancelSequence()
         }
+    }
+
+    fun stepPedagogicalExercise(delta: Int) {
+        val s = _uiState.value
+        if (s.activeRoutine != null) {
+            if (delta > 0) nextRoutineStep() else prevRoutineStep()
+            return
+        }
+        val target = ChoralMethodology.adjacentPedagogicalExercise(
+            current = s.currentExercise,
+            allExercises = s.allExercises,
+            delta = delta
+        ) ?: return
+        val targetIdx = s.allExercises.indexOfFirst { it.id == target.id && it.index == target.index }
+            .takeIf { it >= 0 }
+            ?: s.allExercises.indexOfFirst { it.id == target.id }
+        if (targetIdx < 0) return
+        triggerHaptic(8)
+        selectExercise(targetIdx)
+        emitToast("Fase ${target.phase.order} · ${target.name}")
+    }
+
+    fun continueToRecommendedExercise(startImmediately: Boolean = true) {
+        val s = _uiState.value
+        val target = s.freeCompletionSummary?.targetExercise
+            ?: ChoralMethodology.recommendNextExercise(
+                current = s.currentExercise,
+                allExercises = s.allExercises,
+                isDirectorView = s.isDirectorView,
+                activeRegister = s.activeRegister,
+                coachAccuracyPct = lastCoachPhrasePct,
+                isNaturalCompletion = false
+            ).targetExercise
+            ?: return
+        val targetIdx = s.allExercises.indexOfFirst { it.id == target.id && it.index == target.index }
+            .takeIf { it >= 0 }
+            ?: s.allExercises.indexOfFirst { it.id == target.id }
+        if (targetIdx < 0) return
+        triggerHaptic(12)
+        val wasPlaying = s.isPlaying
+        selectExercise(targetIdx)
+        if (startImmediately) {
+            if (!wasPlaying) togglePlay()
+        } else {
+            if (wasPlaying) halt("", hard = true)
+            _uiState.update { it.copy(pedagogyOpen = true) }
+            persist()
+        }
+    }
+
+    fun restartPedagogicalWarmup() {
+        val s = _uiState.value
+        val first = ChoralMethodology.pedagogicalSequence(s.allExercises).firstOrNull() ?: return
+        val firstIdx = s.allExercises.indexOfFirst { it.id == first.id && it.index == first.index }
+            .takeIf { it >= 0 } ?: 0
+        triggerHaptic(10)
+        selectExercise(firstIdx)
+    }
+
+    fun dismissFreeCompletionSummary() {
+        _uiState.update { it.copy(freeCompletionSummary = null) }
     }
 
     fun setBpm(bpm: Int) {
@@ -1379,7 +1672,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setStepSemitones(step: Int) {
-        _uiState.update { it.copy(stepSemitones = step) }
+        _uiState.update { it.copy(stepSemitones = step).withRangeBounds() }
         persist()
     }
 
@@ -1390,7 +1683,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 currentDirection = if (dir == SweepDirection.DOWN) -1 else 1,
                 sweepHasReversedDown = (dir == SweepDirection.DOWN),
                 sweepCompletedCycle = false
-            )
+            ).withRangeBounds()
         }
         persist()
     }
@@ -1460,16 +1753,117 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     fun toggleLockPitch() {
         triggerHaptic()
         val locked = !_uiState.value.lockPitch
-        _uiState.update { it.copy(lockPitch = locked) }
+        _uiState.update { it.copy(lockPitch = locked).withRangeBounds() }
         if (locked) emitToast("Tono fijado.")
     }
 
-    // --- Routines, Share Codec & Local DB ---
+    // --- Routines, Custom Patterns, Share Codec & Local DB ---
     fun setShowCustomRoutineDialog(show: Boolean) {
         _uiState.update { it.copy(showCustomRoutineDialog = show) }
     }
 
-    fun exportRoutineShareCode(routine: VocalRoutine): String = RoutineShareCodec.encode(routine)
+    fun setShowCustomPatternDialog(show: Boolean) {
+        _uiState.update { it.copy(showCustomPatternDialog = show) }
+    }
+
+    fun saveCustomPattern(
+        name: String,
+        events: List<ExerciseEvent>,
+        defaultBpm: Int,
+        style: ExerciseStyle,
+        isGlide: Boolean = false
+    ) {
+        if (name.isBlank() || events.isEmpty()) return
+        triggerHaptic(12)
+        stopPreviewCustomPattern()
+        viewModelScope.launch {
+            val insertedId = localRepo.saveCustomPattern(name, events, defaultBpm, style, isGlide)
+            val targetExerciseId = "custom_pat_$insertedId"
+            _uiState.update { it.copy(showCustomPatternDialog = false) }
+            val synced = withTimeoutOrNull(1500L) {
+                _uiState.first { st -> st.allExercises.any { it.id == targetExerciseId } }
+            }
+            val newIdx = (synced ?: _uiState.value).allExercises.indexOfFirst { it.id == targetExerciseId }
+            if (newIdx >= 0) {
+                selectExercise(newIdx)
+                setBpm(defaultBpm)
+            }
+            emitToast("Patrón «${name.trim()}» guardado y listo para ensayar.")
+        }
+    }
+
+    fun previewCustomPattern(
+        events: List<ExerciseEvent>,
+        bpm: Int,
+        isGlide: Boolean
+    ) {
+        if (events.isEmpty()) return
+        triggerHaptic(8)
+        stopAllHeldReferences()
+        if (_uiState.value.isPlaying) {
+            halt("", hard = true)
+        }
+        val s = _uiState.value
+        val bt = 60f / bpm.coerceIn(56, 152)
+        val baseMidi = s.rootMidi + activeShift(s)
+        synth.ensureStarted()
+        synth.stopSequenceTones()
+        val preDelay = btPreRollSec(s, 0.04f)
+        var offB = 0f
+        var prevFreqHz: Double? = null
+        events.forEachIndexed { idx, ev ->
+            val offset = ev.notes.firstOrNull() ?: 0
+            val durSec = (ev.beats * 0.92f) * bt
+            val targetMidi = baseMidi + offset
+            val freqHz = toneFreq(targetMidi, baseMidi, s)
+            val glideFrom = if (isGlide && idx > 0) prevFreqHz else null
+            synth.playScheduledTone(
+                midi = targetMidi,
+                delaySec = preDelay + offB * bt,
+                durationSec = durSec,
+                volume = 0.22f,
+                a4Hz = s.a4Hz,
+                timbre = s.timbre,
+                isPad = false,
+                syllable = ev.syllable,
+                freqHzOverride = freqHz,
+                glideFromFreqHz = glideFrom,
+                glideDurationSec = if (glideFrom != null) durSec else 0f,
+                allowGlideOnAllTimbres = isGlide
+            )
+            prevFreqHz = freqHz
+            offB += ev.beats
+        }
+    }
+
+    fun stopPreviewCustomPattern() {
+        synth.stopSequenceTones()
+    }
+
+    fun deleteCustomPattern(patternId: String) {
+        triggerHaptic(8)
+        val s = _uiState.value
+        val wasCurrent = s.currentExercise.id == patternId
+        viewModelScope.launch {
+            localRepo.deleteCustomPattern(patternId)
+            if (wasCurrent) {
+                selectExercise(0)
+            }
+            emitToast("Patrón personalizado eliminado.")
+        }
+    }
+
+    fun generateTimeBoxedRoutine(targetMinutes: Int) {
+        triggerHaptic(12)
+        val generated = ChoralMethodology.generateTimeBoxedRoutine(
+            targetMinutes = targetMinutes,
+            exercises = ChoralCatalog.exercises
+        )
+        _uiState.update { it.copy(previewRoutine = generated) }
+    }
+
+    fun exportRoutineShareCode(routine: VocalRoutine): String =
+        RoutineShareCodec.encode(routine, _uiState.value.customExercises)
 
     fun importRoutineFromCode(rawCode: String): Boolean {
         val parsed = RoutineShareCodec.decode(rawCode)
@@ -1479,7 +1873,22 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         }
         triggerHaptic(12)
         viewModelScope.launch {
-            localRepo.saveCustomRoutine(parsed.name, parsed.description, parsed.steps)
+            val idMap = mutableMapOf<String, String>()
+            for (sp in parsed.sharedPatterns) {
+                val newId = localRepo.saveCustomPattern(
+                    name = sp.name,
+                    events = sp.events,
+                    defaultBpm = sp.defaultBpm,
+                    style = sp.style,
+                    isGlide = sp.isGlide
+                )
+                idMap[sp.tempId] = "custom_pat_$newId"
+            }
+            val mappedSteps = parsed.steps.map { st ->
+                val mappedCustomId = st.customExerciseId?.let { idMap[it] }
+                if (mappedCustomId != null) st.copy(customExerciseId = mappedCustomId) else st
+            }
+            localRepo.saveCustomRoutine(parsed.name, parsed.description, mappedSteps)
             _uiState.update { it.copy(showImportRoutineDialog = false) }
             emitToast("Rutina «${parsed.name}» importada.")
         }
@@ -1504,6 +1913,36 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun saveCurrentSessionAsCustomRoutine(name: String) {
+        val s = _uiState.value
+        val cleanName = name.trim().ifEmpty { "Ensayo ${s.currentExercise.name.take(18)}" }
+        val customId = s.currentExercise.id.takeIf { it.startsWith("custom_pat_") }
+        val liveReps = (s.routineStepRepeatCount + 1).coerceIn(6, 12).let { count ->
+            if (s.activeRoutine == null && !s.isPlaying) 8 else count
+        }
+        val steps = s.activeRoutine?.steps ?: listOf(
+            RoutineStep(
+                exerciseIndex = s.exerciseIndex.coerceIn(0, ChoralCatalog.exercises.lastIndex),
+                bpm = s.bpm,
+                steps = liveReps,
+                mode = s.sweepDirection,
+                label = s.currentExercise.name,
+                customExerciseId = customId
+            )
+        )
+        val notePart = s.directorSessionNote.trim().takeIf { it.isNotEmpty() }
+        val desc = buildString {
+            append(NoteHelper.noteName(s.rootMidi + activeShift(s), s.noteNotation))
+            append(" · ${s.bpm} ppm")
+            if (notePart != null) append(" · $notePart")
+        }
+        triggerHaptic(12)
+        viewModelScope.launch {
+            localRepo.saveCustomRoutine(cleanName, desc, steps)
+            emitToast("Ensayo «$cleanName» guardado en Rutinas.")
+        }
+    }
+
     // --- Instant SATB Chord Pad ("Mesa de Acordes") ---
     fun setChordPadRootMidi(midi: Int) {
         triggerHaptic(8)
@@ -1523,12 +1962,13 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         return s.voices.indices.map { idx ->
             val v = s.voices[idx]
             var n = root + s.chordPadQuality.intervals[idx]
-            val lo = v.effectiveLo(s.bridgeEnabled)
-            val hi = v.effectiveHi(s.bridgeEnabled)
+            val lo = v.effectiveLo(s.effectiveBridgeEnabled)
+            val hi = v.effectiveHi(s.effectiveBridgeEnabled)
             while (n < lo && n + 12 <= hi) n += 12
             while (n > hi && n - 12 >= lo) n -= 12
-            if (prev != null) {
-                while (n < prev!! && n + 12 <= hi) n += 12
+            val prevNote = prev
+            if (prevNote != null) {
+                while (n < prevNote && n + 12 <= hi) n += 12
             }
             val finalNote = n.coerceIn(NoteHelper.MIN_MIDI, NoteHelper.MAX_MIDI)
             prev = finalNote
@@ -1558,6 +1998,44 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 freqHzOverride = toneFreq(midi, s.chordPadRootMidi, s)
             )
         }
+    }
+
+    fun playArpeggiatedChordPad() {
+        triggerHaptic(12)
+        val s = _uiState.value
+        val notes = chordPadNotes(s)
+        val pans = floatArrayOf(-0.48f, -0.16f, 0.16f, 0.48f)
+        val vol = 0.145f
+        synth.ensureStarted()
+        val preDelay = btPreRollSec(s, 0.02f)
+        notes.forEachIndexed { idx, midi ->
+            synth.playScheduledTone(
+                midi = midi,
+                delaySec = preDelay + idx * 0.42f,
+                durationSec = 2.5f - idx * 0.25f,
+                volume = vol,
+                a4Hz = s.a4Hz,
+                timbre = s.timbre,
+                isPad = false,
+                syllable = "OO",
+                stereoPan = pans[idx],
+                freqHzOverride = toneFreq(midi, s.chordPadRootMidi, s),
+                releaseSec = 0.75f
+            )
+        }
+        emitToast("Entrada arpegiada: Bajos → Tenor → Mezzo → Soprano")
+    }
+
+    fun startHoldChordPad() {
+        triggerHaptic(10)
+        val s = _uiState.value
+        val notes = chordPadNotes(s)
+        val freqs = notes.map { toneFreq(it, s.chordPadRootMidi, s) }
+        synth.noteOn("hold_chord_pad", notes, s.a4Hz, s.timbre, "AA", freqs)
+    }
+
+    fun stopHoldChordPad() {
+        synth.noteOff("hold_chord_pad")
     }
 
     fun playChordVoicePad(voiceIndex: Int) {
@@ -1601,6 +2079,8 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun startRoutine(routine: VocalRoutine) {
         triggerHaptic(14)
+        stopAllHeldReferences()
+        lastCoachPhrasePct = null
         sequenceJob?.cancel()
         animJob?.cancel()
         synth.stopSequenceTones()
@@ -1618,21 +2098,25 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     routineStepRepeatCount = 0,
                     activeTab = AppTab.STUDIO,
                     isPlaying = !pauseFirst,
-                    routineWaitingForDirector = pauseFirst
+                    routineWaitingForDirector = pauseFirst,
+                    freeCompletionSummary = null
                 ),
                 first,
                 null
             )
             val act = prepared.voices.indices.map { i -> prepared.satbEnabled[i] && fits(prepared.voices[i], prepared.rootMidi, prepared) }
             val (aTxt, aLvl) = computeAlert(prepared, prepared.rootMidi, act, act, false)
+            val pauseCue = if (prepared.isDirectorView) "Explica la fase 1 al coro" else "Fase 1 lista para empezar"
             prepared.copy(
                 dirAlertText = aTxt,
                 dirAlertLevel = aLvl,
-                cueText = if (pauseFirst) "Explica la fase 1 al coro" else prepared.cueText,
+                cueText = if (pauseFirst) pauseCue else prepared.cueText,
                 cuePhase = CuePhase.IDLE,
                 studioSoundLevel = 0f
             )
         }
+        _playbackAnimState.value = PlaybackAnimState()
+        _breathAnimState.value = BreathAnimState()
         if (!pauseFirst) {
             updateForegroundServiceNotification()
             launchCurrentPattern()
@@ -1645,6 +2129,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         val s = _uiState.value
         val routine = s.activeRoutine ?: return
         triggerHaptic(12)
+        stopAllHeldReferences()
         runToken++
         sequenceJob?.cancel()
         animJob?.cancel()
@@ -1664,6 +2149,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         val s = _uiState.value
         if (s.activeRoutine == null) return
         triggerHaptic(10)
+        stopAllHeldReferences()
         sequenceJob?.cancel()
         animJob?.cancel()
         synth.stopSequenceTones()
@@ -1686,42 +2172,63 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             halt("Rutina «${routine.name}» completada.", hard = false)
             return
         }
+        jumpToRoutineStep(nextIdx)
+    }
+
+    fun prevRoutineStep() {
+        val s = _uiState.value
+        if (s.activeRoutine == null) return
+        val prevIdx = (s.routineStepIndex - 1).coerceAtLeast(0)
+        jumpToRoutineStep(prevIdx)
+    }
+
+    private fun jumpToRoutineStep(targetIdx: Int) {
+        val s = _uiState.value
+        val routine = s.activeRoutine ?: return
+        if (targetIdx !in routine.steps.indices) return
+        val wasPlaying = s.isPlaying
         sequenceJob?.cancel()
         animJob?.cancel()
         synth.stopSequenceTones()
-        val pauseNext = s.directorStepPauseEnabled
-        val step = routine.steps[nextIdx]
+        val pauseStep = s.directorStepPauseEnabled
+        val step = routine.steps[targetIdx]
         val prevRoot = s.rootMidi
-        val nextEx = ChoralCatalog.exercises[step.exerciseIndex]
+        val targetEx = resolveStepExercise(s, step)
         _uiState.update { curr ->
             val updated = applyRoutineStepToState(
                 curr.copy(
-                    routineStepIndex = nextIdx,
+                    routineStepIndex = targetIdx,
                     routineStepRepeatCount = 0,
-                    routineWaitingForDirector = pauseNext,
-                    isPlaying = !pauseNext && curr.isPlaying
+                    routineWaitingForDirector = pauseStep,
+                    isPlaying = !pauseStep && wasPlaying
                 ),
                 step,
                 prevRoot
             )
             val act = updated.voices.indices.map { i -> updated.satbEnabled[i] && fits(updated.voices[i], updated.rootMidi, updated) }
             val (aTxt, aLvl) = computeAlert(updated, updated.rootMidi, act, act, false)
+            val pauseCue = if (updated.isDirectorView) "Pausa · Explica: ${targetEx.name}" else "Pausa · ${targetEx.name}"
             updated.copy(
                 dirAlertText = aTxt,
                 dirAlertLevel = aLvl,
-                cueText = if (pauseNext) "Pausa · Explica: ${nextEx.name}" else updated.cueText,
+                cueText = if (pauseStep) pauseCue else updated.cueText,
                 cuePhase = CuePhase.IDLE,
                 studioSoundLevel = 0f
             )
         }
-        if (pauseNext) {
+        _playbackAnimState.value = PlaybackAnimState()
+        _breathAnimState.value = BreathAnimState()
+        if (pauseStep) {
             PlaybackForegroundService.stop(appContext)
-            emitToast("Fase ${nextIdx + 1}: ${nextEx.name} lista para explicar")
-        } else {
+            emitToast(
+                if (s.isDirectorView) "Fase ${targetIdx + 1}: ${targetEx.name} lista para explicar"
+                else "Fase ${targetIdx + 1}: ${targetEx.name} lista para empezar"
+            )
+        } else if (wasPlaying) {
             if (s.manualJumpAlert && prevRoot != _uiState.value.rootMidi) {
                 previousRootForTransition = prevRoot
             }
-            launchCurrentPattern(seamlessFromPrevious = !nextEx.isGuidedOnly)
+            launchCurrentPattern(seamlessFromPrevious = !targetEx.isGuidedOnly)
         }
     }
 
@@ -1736,15 +2243,27 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun resolveStepExerciseIndex(s: VocalCorUiState, step: RoutineStep): Int {
+        val customMatch = step.customExerciseId?.let { cid ->
+            s.allExercises.indexOfFirst { it.id == cid }
+        }?.takeIf { it >= 0 }
+        return customMatch ?: step.exerciseIndex.coerceIn(0, s.allExercises.lastIndex)
+    }
+
+    private fun resolveStepExercise(s: VocalCorUiState, step: RoutineStep): VocalExercise =
+        s.allExercises[resolveStepExerciseIndex(s, step)]
+
     private fun applyRoutineStepToState(s: VocalCorUiState, step: RoutineStep, @Suppress("UNUSED_PARAMETER") prevRoot: Int?): VocalCorUiState {
+        val resolvedIdx = resolveStepExerciseIndex(s, step)
         val next = s.copy(
-            exerciseIndex = step.exerciseIndex,
+            exerciseIndex = resolvedIdx,
             bpm = step.bpm,
             sweepDirection = step.mode,
             currentDirection = if (step.mode == SweepDirection.DOWN) -1 else 1,
             sweepHasReversedDown = (step.mode == SweepDirection.DOWN),
             routineStepRepeatCount = 0,
-            lockPitch = false
+            lockPitch = false,
+            syllableOverride = null
         )
         val ex = next.currentExercise
         // Always start each new routine exercise in its comfortable central pitch instead of inheriting an extreme peak
@@ -1806,6 +2325,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun togglePlay() {
         triggerHaptic()
+        stopAllHeldReferences()
         val s = _uiState.value
         if (s.isPlaying) {
             halt("", hard = true)
@@ -1832,7 +2352,8 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 sweepCompletedCycle = false,
                 currentDirection = resumeDir,
                 dirAlertText = aTxt,
-                dirAlertLevel = aLvl
+                dirAlertLevel = aLvl,
+                freeCompletionSummary = null
             ).withRangeBounds()
         }
         updateForegroundServiceNotification()
@@ -1841,13 +2362,14 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun playOnce() {
         triggerHaptic()
+        stopAllHeldReferences()
         val s = _uiState.value
         if (!anyFit(s.rootMidi, s)) {
             emitToast("Ninguna voz activa alcanza esta nota.")
             return
         }
         sequenceJob?.cancel()
-        _uiState.update { it.copy(isPlaying = false) }
+        _uiState.update { it.copy(isPlaying = false, freeCompletionSummary = null) }
         launchCurrentPattern()
     }
 
@@ -1869,7 +2391,8 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { curr ->
             curr.copy(
                 currentDirection = if (direction < 0) -1 else 1,
-                sweepHasReversedDown = if (direction < 0) true else curr.sweepHasReversedDown
+                sweepHasReversedDown = if (direction < 0) true else curr.sweepHasReversedDown,
+                freeCompletionSummary = null
             )
         }
         setRootAndPlay(candidate, s.rootMidi)
@@ -1896,7 +2419,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                         sweepHasReversedDown = (newDir < 0),
                         dirAlertText = if (newDir < 0) "Bajando hacia el registro grave" else "Subiendo al registro agudo",
                         dirAlertLevel = AlertLevel.WARN
-                    )
+                    ).withRangeBounds()
                 }
             }
         } else {
@@ -1904,7 +2427,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     sweepDirection = if (newDir < 0) SweepDirection.DOWN else SweepDirection.UP_DOWN,
                     currentDirection = newDir
-                )
+                ).withRangeBounds()
             }
             togglePlay()
         }
@@ -1915,33 +2438,28 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             voices = s.voices,
             satbEnabled = s.satbEnabled,
             rootMidi = root,
-            bridgeEnabled = s.bridgeEnabled,
+            bridgeEnabled = s.effectiveBridgeEnabled,
             minorThird = minorThird
         )
 
     fun satbDisplayMidi(s: VocalCorUiState, voiceIndex: Int): Int {
         val v = s.voices[voiceIndex]
-        if (s.isDirectorView && (s.directorFocus == DirectorFocus.CHORD || s.satbChordMode)) {
-            val intervals = listOf(0, 7, 12, 16)
-            var prev: Int? = null
-            var result = s.rootMidi + v.shift
-            for (idx in 0..voiceIndex) {
-                val vi = s.voices[idx]
-                var n = s.rootMidi + intervals[idx]
-                val lo = vi.effectiveLo(s.bridgeEnabled)
-                val hi = vi.effectiveHi(s.bridgeEnabled)
-                while (n < lo && n + 12 <= hi) n += 12
-                while (n > hi && n - 12 >= lo) n -= 12
-                if (prev != null) {
-                    while (n < prev!! && n + 12 <= hi) n += 12
-                }
-                val clamped = n.coerceIn(NoteHelper.MIN_MIDI, NoteHelper.MAX_MIDI)
-                prev = clamped
-                if (idx == voiceIndex) result = clamped
-            }
-            return result
+        val firstOffset = s.currentExercise.events.firstOrNull()?.notes?.firstOrNull() ?: 0
+        if ((s.isDirectorView && s.soloVoiceIndex == null && (s.directorFocus == DirectorFocus.CHORD || s.satbChordMode)) ||
+            (s.currentExercise.forceSatbHarmony && s.soloVoiceIndex == null && s.satbEnabled.count { it } >= 2)
+        ) {
+            val chord = ChoralMethodology.smartSatbChordNotes(
+                voices = s.voices,
+                satbEnabled = s.satbEnabled,
+                rootMidi = s.rootMidi,
+                bridgeEnabled = s.effectiveBridgeEnabled,
+                melodyOffsetSemitones = firstOffset
+            )
+            val enabledOrder = s.voices.indices.filter { s.satbEnabled.getOrElse(it) { false } }
+            val pos = enabledOrder.indexOf(voiceIndex)
+            if (pos >= 0 && pos < chord.size) return chord[pos]
         }
-        return s.rootMidi + v.shift + (s.currentExercise.events.firstOrNull()?.notes?.firstOrNull() ?: 0)
+        return s.rootMidi + v.shift + firstOffset
     }
 
     private fun playResolvedFinalChord(s: VocalCorUiState) {
@@ -1975,7 +2493,8 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     private fun restoreIdleCueText(state: VocalCorUiState): String = when {
         state.routineWaitingForDirector && state.activeRoutine != null ->
-            "Explica la fase ${state.routineStepIndex + 1} al coro"
+            if (state.isDirectorView) "Explica la fase ${state.routineStepIndex + 1} al coro"
+            else "Fase ${state.routineStepIndex + 1} lista para empezar"
         state.currentExercise.isGuidedOnly -> "Guía sin tono musical"
         else -> "Toca para empezar"
     }
@@ -2022,13 +2541,15 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             sequenceJob = viewModelScope.launch {
                 delay(preMs)
                 if (token != runToken) return@launch
-                _uiState.update { it.copy(litNotes = chordNotes.toSet(), cueText = "Acorde SATB", cuePhase = CuePhase.SING, studioSoundLevel = 0.72f) }
+                _playbackAnimState.value = PlaybackAnimState(soundLevel = 0.72f)
+                _uiState.update { it.copy(litNotes = chordNotes.toSet(), cueText = "Acorde SATB", cuePhase = CuePhase.SING) }
                 delay(1840)
                 if (token != runToken) return@launch
                 if (wasPlaying && _uiState.value.isPlaying) {
                     launchCurrentPattern(seamlessFromPrevious = true)
                 } else {
-                    _uiState.update { it.copy(litNotes = emptySet(), cueText = restoreIdleCueText(it), cuePhase = CuePhase.IDLE, studioSoundLevel = 0f) }
+                    _playbackAnimState.value = PlaybackAnimState()
+                    _uiState.update { it.copy(litNotes = emptySet(), cueText = restoreIdleCueText(it), cuePhase = CuePhase.IDLE) }
                 }
             }
         } else if (isBoth) {
@@ -2038,16 +2559,19 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             sequenceJob = viewModelScope.launch {
                 delay(preMs)
                 if (token != runToken) return@launch
-                _uiState.update { it.copy(litNotes = setOf(s.rootMidi), cueText = "Nota graves", cuePhase = CuePhase.SING, studioSoundLevel = 0.68f) }
+                _playbackAnimState.value = PlaybackAnimState(soundLevel = 0.68f)
+                _uiState.update { it.copy(litNotes = setOf(s.rootMidi), cueText = "Nota graves", cuePhase = CuePhase.SING) }
                 delay(1600)
                 if (token != runToken) return@launch
-                _uiState.update { it.copy(litNotes = setOf(s.rootMidi + 12), cueText = "Nota agudas", cuePhase = CuePhase.SING, studioSoundLevel = 0.75f) }
+                _playbackAnimState.value = PlaybackAnimState(soundLevel = 0.75f)
+                _uiState.update { it.copy(litNotes = setOf(s.rootMidi + 12), cueText = "Nota agudas", cuePhase = CuePhase.SING) }
                 delay(1620)
                 if (token != runToken) return@launch
                 if (wasPlaying && _uiState.value.isPlaying) {
                     launchCurrentPattern(seamlessFromPrevious = true)
                 } else {
-                    _uiState.update { it.copy(litNotes = emptySet(), cueText = restoreIdleCueText(it), cuePhase = CuePhase.IDLE, studioSoundLevel = 0f) }
+                    _playbackAnimState.value = PlaybackAnimState()
+                    _uiState.update { it.copy(litNotes = emptySet(), cueText = restoreIdleCueText(it), cuePhase = CuePhase.IDLE) }
                 }
             }
         } else {
@@ -2072,17 +2596,66 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             sequenceJob = viewModelScope.launch {
                 delay(preMs)
                 if (token != runToken) return@launch
-                _uiState.update { it.copy(litNotes = setOf(m), cueText = cueLbl, cuePhase = CuePhase.SING, studioSoundLevel = 0.70f) }
+                _playbackAnimState.value = PlaybackAnimState(soundLevel = 0.70f)
+                _uiState.update { it.copy(litNotes = setOf(m), cueText = cueLbl, cuePhase = CuePhase.SING) }
                 delay(1670)
                 if (token != runToken) return@launch
                 if (wasPlaying && _uiState.value.isPlaying) {
                     launchCurrentPattern(seamlessFromPrevious = true)
                 } else {
-                    _uiState.update { it.copy(litNotes = emptySet(), cueText = restoreIdleCueText(it), cuePhase = CuePhase.IDLE, studioSoundLevel = 0f) }
+                    _playbackAnimState.value = PlaybackAnimState()
+                    _uiState.update { it.copy(litNotes = emptySet(), cueText = restoreIdleCueText(it), cuePhase = CuePhase.IDLE) }
                 }
             }
         }
         return durationMs
+    }
+
+    fun startHoldReferenceNote() {
+        val s = _uiState.value
+        if (s.isPlaying) {
+            halt("", hard = true)
+        }
+        triggerHaptic(10)
+        val soloIdx = s.soloVoiceIndex
+        val baseMidi = s.rootMidi + activeShift(s)
+        val isSatbChord = s.isDirectorView && s.satbChordMode && soloIdx == null
+        val isBoth = !isSatbChord && s.isDirectorView && soloIdx == null &&
+            s.directorFocus == DirectorFocus.ALL && s.guideMode == GuideVoiceMode.BOTH
+        val notes = when {
+            isSatbChord -> satbChordNotes(s, s.rootMidi).ifEmpty { listOf(baseMidi) }
+            isBoth -> listOf(s.rootMidi, s.rootMidi + 12)
+            else -> listOf(baseMidi)
+        }
+        val freqs = notes.map { toneFreq(it, s.rootMidi, s) }
+        val syllable = s.currentExercise.events.firstOrNull()?.syllable ?: "AA"
+        synth.noteOn("hold_ref", notes, s.a4Hz, s.timbre, syllable, freqs)
+        val cueLabel = if (notes.size > 2) "Acorde SATB sostenido" else "Tono ${NoteHelper.noteName(baseMidi, s.noteNotation)} sostenido"
+        _playbackAnimState.value = PlaybackAnimState(soundLevel = 0.72f)
+        _uiState.update {
+            it.copy(
+                isHoldingReference = true,
+                litNotes = notes.toSet(),
+                cueText = cueLabel,
+                cuePhase = CuePhase.SING
+            )
+        }
+    }
+
+    fun stopHoldReferenceNote() {
+        synth.noteOff("hold_ref")
+        if (!_uiState.value.isPlaying) {
+            _playbackAnimState.value = PlaybackAnimState()
+        }
+        _uiState.update {
+            if (!it.isHoldingReference) it
+            else it.copy(
+                isHoldingReference = false,
+                litNotes = if (it.isPlaying) it.litNotes else emptySet(),
+                cueText = if (it.isPlaying) it.cueText else restoreIdleCueText(it),
+                cuePhase = if (it.isPlaying) it.cuePhase else CuePhase.IDLE
+            )
+        }
     }
 
     private fun setRootAndPlay(newRoot: Int, prevRoot: Int?) {
@@ -2110,6 +2683,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun halt(message: String, hard: Boolean) {
+        stopAllHeldReferences()
         runToken++
         sequenceJob?.cancel()
         if (hard) {
@@ -2118,6 +2692,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             animJob?.cancel()
             coachListeningActive = false
             pitchDetector.setPhraseCaptureEnabled(false)
+            _playbackAnimState.value = PlaybackAnimState()
             _uiState.update {
                 it.copy(
                     litNotes = emptySet(),
@@ -2135,6 +2710,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         PlaybackForegroundService.stop(appContext)
         bluetoothAudioController.abandonFocus()
         finalizeSessionTrackingIfAny()
+        _breathAnimState.value = BreathAnimState()
         _uiState.update { it.copy(isPlaying = false, breathPhase = BreathPhase.IDLE, breathPhaseBeat = 0, breathPhaseProgress = 0f) }
         if (message.isNotEmpty()) emitToast(message)
     }
@@ -2144,6 +2720,8 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         synth.stopSequenceTones()
         coachListeningActive = false
         pitchDetector.setPhraseCaptureEnabled(false)
+        _playbackAnimState.value = PlaybackAnimState()
+        _breathAnimState.value = BreathAnimState()
         _uiState.update {
             it.copy(
                 litNotes = emptySet(),
@@ -2198,6 +2776,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     "Pecho amplio y libre · Hombros descansados",
                     "Nuca larga y mandíbula suave · Respira hondo"
                 )
+                _breathAnimState.value = BreathAnimState(phaseProgress = 0f, soundLevel = 0.22f)
                 _uiState.update {
                     it.copy(
                         guidedTimerTotalSec = totalSec,
@@ -2207,34 +2786,40 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                         breathPhaseBeat = 0,
                         breathPhaseTotalBeats = 3,
                         breathPhaseProgress = 0f,
-                        cueText = postureCues.first(),
-                        studioSoundLevel = 0.22f
+                        cueText = postureCues.first()
                     )
                 }
                 sequenceJob = viewModelScope.launch {
                     val startMs = SystemClock.elapsedRealtime()
                     val endMs = startMs + totalSec * 1000L
                     var lastStage = -1
+                    var lastRemSec = -1
                     while (isActive && token == runToken) {
                         val now = SystemClock.elapsedRealtime()
                         if (now >= endMs) break
                         val elapsedFrac = ((now - startMs).toFloat() / (totalSec * 1000f)).coerceIn(0f, 1f)
                         val rem = ((endMs - now + 999L) / 1000L).toInt().coerceIn(0, totalSec)
                         val stage = (elapsedFrac * 3f).toInt().coerceIn(0, 2)
-                        if (stage != lastStage) {
+                        val stageChanged = stage != lastStage
+                        if (stageChanged) {
                             lastStage = stage
                             triggerHaptic(8)
                         }
-                        _uiState.update {
-                            it.copy(
-                                guidedTimerRemainingSec = rem,
-                                activeSyllable = "${stage + 1}/3",
-                                breathPhaseProgress = elapsedFrac,
-                                breathPhaseBeat = stage + 1,
-                                breathPhaseTotalBeats = 3,
-                                studioSoundLevel = 0.22f + 0.08f * sin(elapsedFrac * PI.toFloat() * 4f),
-                                cueText = "${postureCues[stage]} · ${rem}s"
-                            )
+                        _breathAnimState.value = BreathAnimState(
+                            phaseProgress = elapsedFrac,
+                            soundLevel = 0.22f + 0.08f * sin(elapsedFrac * PI.toFloat() * 4f)
+                        )
+                        if (stageChanged || rem != lastRemSec) {
+                            lastRemSec = rem
+                            _uiState.update {
+                                it.copy(
+                                    guidedTimerRemainingSec = rem,
+                                    activeSyllable = "${stage + 1}/3",
+                                    breathPhaseBeat = stage + 1,
+                                    breathPhaseTotalBeats = 3,
+                                    cueText = "${postureCues[stage]} · ${rem}s"
+                                )
+                            }
                         }
                         delay(80)
                     }
@@ -2243,6 +2828,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     if (curr.activeRoutine != null && curr.isPlaying) {
                         advanceAutoSweep()
                     } else if (curr.routineWaitingForDirector && curr.activeRoutine != null) {
+                        _breathAnimState.value = BreathAnimState()
                         _uiState.update {
                             it.copy(
                                 cuePhase = CuePhase.IDLE,
@@ -2256,8 +2842,17 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                         }
                         emitToast("Muestra de postura lista · Pulsa Iniciar fase")
                     } else {
+                        val rec = ChoralMethodology.recommendNextExercise(
+                            current = curr.currentExercise,
+                            allExercises = curr.allExercises,
+                            isDirectorView = curr.isDirectorView,
+                            activeRegister = curr.activeRegister,
+                            coachAccuracyPct = null,
+                            isNaturalCompletion = true
+                        )
                         triggerCelebration("Alineación corporal lista")
                         halt("Alineación corporal completada.", hard = true)
+                        _uiState.update { it.copy(freeCompletionSummary = rec) }
                     }
                 }
                 return
@@ -2266,7 +2861,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             // Fase 2: Respiración (Inhala -> Contén -> Expulsa /s/-/sh/ -> Suelta)
             val inh = s.breathInhaleBeats.coerceIn(2, 8)
             val hld = s.breathHoldBeats.coerceIn(0, 8)
-            val exh = s.breathExhaleBeats.coerceIn(4, 16)
+            val exh = s.breathExhaleBeats.coerceIn(4, 24)
             val rst = s.breathRestBeats.coerceIn(1, 4)
             val cycleBeats = inh + hld + exh + rst
             val bt = 60f / s.bpm
@@ -2274,7 +2869,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             val isSingleSample = !_uiState.value.isPlaying
             val numCycles = if (isSingleSample) 1 else {
                 val targetSec = (stepOverride ?: ex.defaultGuidedSeconds).toFloat()
-                (targetSec / cycleSec).roundToInt().coerceIn(2, 8)
+                (targetSec / cycleSec).roundToInt().coerceIn(1, 12)
             }
             val totalSec = (numCycles * cycleSec).roundToInt().coerceAtLeast(8)
             val leadSec = if (btActive) 0.26f else 0.05f
@@ -2282,6 +2877,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 synth.triggerBluetoothWarmup(0.24f)
             }
 
+            _breathAnimState.value = BreathAnimState(phaseProgress = 0f, soundLevel = 0.30f)
             _uiState.update {
                 it.copy(
                     guidedTimerTotalSec = totalSec,
@@ -2291,8 +2887,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     breathPhaseBeat = 1,
                     breathPhaseTotalBeats = inh,
                     breathPhaseProgress = 0f,
-                    cueText = "Inhala 1/$inh · ${totalSec}s",
-                    studioSoundLevel = 0.30f
+                    cueText = "Inhala 1/$inh · ${totalSec}s"
                 )
             }
 
@@ -2347,6 +2942,10 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     val cycleStartVisMs = overallStartMs + cycle * cycleMs
                     val cycleEndVisMs = overallStartMs + (cycle + 1) * cycleMs
                     var lastBeatIdx = -1
+                    var lastRemSec = -1
+                    var lastPhase: BreathPhase? = null
+                    var lastPhaseBeat = -1
+                    var lastDotsActive = -2
                     while (isActive && token == runToken) {
                         val now = SystemClock.elapsedRealtime()
                         if (now >= cycleEndVisMs) break
@@ -2355,18 +2954,19 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                         val globalBeat = (cycle * cycleBeats) + (elapsedBeats.toInt().coerceIn(0, cycleBeats - 1))
                         if (globalBeat != lastBeatIdx) {
                             lastBeatIdx = globalBeat
-                            if (step.beatInPhase == 1 || (step.phase == BreathPhase.EXHALE && (step.beatInPhase - 1) % 4 == 0)) {
-                                triggerHaptic(if (step.beatInPhase == 1) 10 else 6)
+                            if (step.beatInPhase == 1) {
+                                val phaseHaptic = when (step.phase) {
+                                    BreathPhase.INHALE -> 10
+                                    BreathPhase.HOLD -> 6
+                                    BreathPhase.EXHALE -> 14
+                                    BreathPhase.REST, BreathPhase.IDLE -> 5
+                                }
+                                triggerHaptic(phaseHaptic)
+                            } else if (step.phase == BreathPhase.EXHALE && (step.beatInPhase - 1) % 4 == 0) {
+                                triggerHaptic(6)
                             }
                         }
                         val remSec = ((overallEndMs - now + 999L) / 1000L).toInt().coerceIn(0, totalSec)
-                        val cueTxt = when (step.phase) {
-                            BreathPhase.INHALE -> "Inhala profundo · ${step.beatInPhase}/${step.totalBeatsInPhase}"
-                            BreathPhase.HOLD -> "Mantén costillas abiertas · ${step.beatInPhase}/${step.totalBeatsInPhase}"
-                            BreathPhase.EXHALE -> "Expulsa ${step.syllable} constante · ${step.beatInPhase}/${step.totalBeatsInPhase}"
-                            BreathPhase.REST -> "Suelta el abdomen · ${step.beatInPhase}/${step.totalBeatsInPhase}"
-                            BreathPhase.IDLE -> "Respiración · ${remSec}s"
-                        }
                         val sndLvl = when (step.phase) {
                             BreathPhase.INHALE -> 0.25f + step.phaseProgress * 0.35f
                             BreathPhase.HOLD -> 0.55f
@@ -2374,21 +2974,59 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                             BreathPhase.REST -> 0.18f
                             BreathPhase.IDLE -> 0.20f
                         }
-                        _uiState.update {
-                            it.copy(
-                                guidedTimerRemainingSec = remSec,
-                                activeSyllable = step.syllable,
-                                breathPhase = step.phase,
-                                breathPhaseBeat = step.beatInPhase,
-                                breathPhaseTotalBeats = step.totalBeatsInPhase,
-                                breathPhaseProgress = step.phaseProgress,
-                                beatDotsTotal = step.beatDotsTotal,
-                                beatDotsActive = step.beatDotsActive,
-                                studioSoundLevel = sndLvl,
-                                cueText = "$cueTxt · ${remSec}s"
-                            )
+                        _breathAnimState.value = BreathAnimState(
+                            phaseProgress = step.phaseProgress,
+                            soundLevel = sndLvl
+                        )
+                        if (remSec != lastRemSec ||
+                            step.phase != lastPhase ||
+                            step.beatInPhase != lastPhaseBeat ||
+                            step.beatDotsActive != lastDotsActive
+                        ) {
+                            lastRemSec = remSec
+                            lastPhase = step.phase
+                            lastPhaseBeat = step.beatInPhase
+                            lastDotsActive = step.beatDotsActive
+                            val cueTxt = when (step.phase) {
+                                BreathPhase.INHALE -> "Inhala profundo · ${step.beatInPhase}/${step.totalBeatsInPhase}"
+                                BreathPhase.HOLD -> "Mantén costillas abiertas · ${step.beatInPhase}/${step.totalBeatsInPhase}"
+                                BreathPhase.EXHALE -> "Expulsa ${step.syllable} constante · ${step.beatInPhase}/${step.totalBeatsInPhase}"
+                                BreathPhase.REST -> "Suelta el abdomen · ${step.beatInPhase}/${step.totalBeatsInPhase}"
+                                BreathPhase.IDLE -> "Respiración · ${remSec}s"
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    guidedTimerRemainingSec = remSec,
+                                    activeSyllable = step.syllable,
+                                    breathPhase = step.phase,
+                                    breathPhaseBeat = step.beatInPhase,
+                                    breathPhaseTotalBeats = step.totalBeatsInPhase,
+                                    beatDotsTotal = step.beatDotsTotal,
+                                    beatDotsActive = step.beatDotsActive,
+                                    cueText = "$cueTxt · ${remSec}s"
+                                )
+                            }
                         }
                         delay(36)
+                    }
+                    if (token == runToken && !isSingleSample) {
+                        _uiState.update { it.copy(breathCompletedCycles = it.breathCompletedCycles + 1) }
+                        if (exh >= 12) {
+                            val bestBreath = _uiState.value.progressMilestones
+                                .filter { it.kind == "BREATH" }
+                                .maxOfOrNull { it.metricValue } ?: 0
+                            if (exh > bestBreath) {
+                                viewModelScope.launch {
+                                    localRepo.recordMilestone(
+                                        kind = "BREATH",
+                                        title = "Ciclo completado: $exh tiempos",
+                                        metricValue = exh,
+                                        detailText = "Exhalación estable ($inh-$hld-$exh-$rst) al ritmo de ${s.bpm} BPM."
+                                    )
+                                }
+                            }
+                        }
+                        persist()
                     }
                 }
                 if (token != runToken) return@launch
@@ -2396,6 +3034,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 if (curr.activeRoutine != null && curr.isPlaying) {
                     advanceAutoSweep()
                 } else if (isSingleSample && curr.routineWaitingForDirector && curr.activeRoutine != null) {
+                    _breathAnimState.value = BreathAnimState()
                     _uiState.update {
                         it.copy(
                             cuePhase = CuePhase.IDLE,
@@ -2411,8 +3050,19 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     }
                     emitToast("Muestra respiratoria lista · Pulsa Iniciar fase")
                 } else {
+                    val rec = if (!isSingleSample) {
+                        ChoralMethodology.recommendNextExercise(
+                            current = curr.currentExercise,
+                            allExercises = curr.allExercises,
+                            isDirectorView = curr.isDirectorView,
+                            activeRegister = curr.activeRegister,
+                            coachAccuracyPct = null,
+                            isNaturalCompletion = true
+                        )
+                    } else null
                     if (!isSingleSample) triggerCelebration("Respiración controlada lista")
                     halt(if (isSingleSample) "Muestra respiratoria completada." else "Ciclo de respiración completado.", hard = true)
+                    if (rec != null) _uiState.update { it.copy(freeCompletionSummary = rec) }
                 }
             }
             return
@@ -2469,8 +3119,21 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         val polyDiv = kotlin.math.sqrt(layers.size.toFloat().coerceAtLeast(1f))
         val poBeats = if (seamlessFromPrevious) 2f else 4f
 
-        val guideScale = (0.45f + s.guideMix * 0.90f).coerceIn(0.35f, 1.35f)
-        val padScale = (1.45f - s.guideMix * 1.10f).coerceIn(0.30f, 1.45f)
+        val soloReleaseCue = s.autoDemoFirstRep &&
+            s.activeRoutine != null &&
+            s.isPlaying &&
+            s.routineStepRepeatCount > 0 &&
+            !ex.isGuidedOnly
+        val guideScale = if (soloReleaseCue) {
+            0.0f
+        } else {
+            (0.45f + s.guideMix * 0.90f).coerceIn(0.35f, 1.35f)
+        }
+        val padScale = if (soloReleaseCue && !s.accompanimentEnabled) {
+            0.70f
+        } else {
+            (1.45f - s.guideMix * 1.10f).coerceIn(0.30f, 1.45f)
+        }
 
         if (pre != null) {
             val sh = layers.first()
@@ -2527,48 +3190,42 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
         val poSec = poBeats * bt
 
-        if (s.accompanimentEnabled) {
-            if (s.isDirectorView && s.satbChordMode && soloIdx == null && s.directorFocus != DirectorFocus.WOMEN_ONLY && s.directorFocus != DirectorFocus.MEN_ONLY) {
+        val isSatbChordActive = (s.isDirectorView && s.satbChordMode && soloIdx == null &&
+            s.directorFocus != DirectorFocus.WOMEN_ONLY && s.directorFocus != DirectorFocus.MEN_ONLY) ||
+            (ex.forceSatbHarmony && soloIdx == null && s.satbEnabled.count { it } >= 2)
+        val enabledVoiceIndices = s.voices.indices.filter { s.satbEnabled.getOrElse(it) { false } }
+
+        if (s.accompanimentEnabled || soloReleaseCue) {
+            if (isSatbChordActive && enabledVoiceIndices.isNotEmpty()) {
                 val pans = listOf(-0.48f, -0.16f, 0.16f, 0.48f)
-                val hasMinor = ex.events.any { it.notes.contains(3) }
-                if (hasMinor) {
-                    var accBeat = 0f
-                    ex.events.forEach { ev ->
-                        val chord = satbChordNotes(s, s.rootMidi, minorThird = ev.notes.contains(3))
-                        val cVol = ((if (isCR) 0.05f else 0.065f) * padScale / kotlin.math.sqrt(chord.size.toFloat().coerceAtLeast(1f))).coerceIn(0.015f, 0.14f)
-                        chord.forEachIndexed { idx, n ->
-                            synth.playScheduledTone(
-                                midi = n,
-                                delaySec = lead + poSec + accBeat * bt,
-                                durationSec = ev.beats * bt * 0.94f,
-                                volume = cVol,
-                                a4Hz = s.a4Hz,
-                                timbre = s.timbre,
-                                isPad = true,
-                                stereoPan = pans.getOrElse(idx) { 0f },
-                                freqHzOverride = toneFreq(n, s.rootMidi, s),
-                                releaseSec = 0.42f
-                            )
-                        }
-                        accBeat += ev.beats
-                    }
-                } else {
-                    val chord = satbChordNotes(s, s.rootMidi, minorThird = false)
-                    val cVol = ((if (isCR) 0.05f else 0.065f) * padScale / kotlin.math.sqrt(chord.size.toFloat().coerceAtLeast(1f))).coerceIn(0.015f, 0.14f)
-                    chord.forEachIndexed { idx, n ->
+                var accBeat = 0f
+                ex.events.forEach { ev ->
+                    val chord = ChoralMethodology.smartSatbChordNotes(
+                        voices = s.voices,
+                        satbEnabled = s.satbEnabled,
+                        rootMidi = s.rootMidi,
+                        bridgeEnabled = s.effectiveBridgeEnabled,
+                        melodyOffsetSemitones = ev.notes.firstOrNull() ?: 0
+                    )
+                    val baseVol = ((if (isCR) 0.052f else 0.070f) * padScale /
+                        kotlin.math.sqrt(chord.size.toFloat().coerceAtLeast(1f))).coerceIn(0.015f, 0.14f)
+                    chord.forEachIndexed { pos, n ->
+                        val vIdx = enabledVoiceIndices.getOrElse(pos) { pos.coerceIn(0, 3) }
+                        val weight = s.satbVoiceWeights.getOrElse(vIdx) { 1.0f }.coerceIn(0.25f, 1.35f)
                         synth.playScheduledTone(
                             midi = n,
-                            delaySec = lead + poSec,
-                            durationSec = patBeats * bt * 0.96f,
-                            volume = cVol,
+                            delaySec = lead + poSec + accBeat * bt,
+                            durationSec = ev.beats * bt * 0.94f,
+                            volume = (baseVol * weight).coerceIn(0.01f, 0.18f),
                             a4Hz = s.a4Hz,
                             timbre = s.timbre,
                             isPad = true,
-                            stereoPan = pans.getOrElse(idx) { 0f },
+                            stereoPan = pans.getOrElse(vIdx) { 0f },
                             freqHzOverride = toneFreq(n, s.rootMidi, s),
-                            releaseSec = 0.65f
+                            releaseSec = 0.46f
                         )
                     }
+                    accBeat += ev.beats
                 }
             } else {
                 var base = s.rootMidi + layers.first() - if (onlyWomenActive) 0 else 12
@@ -2580,48 +3237,63 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Disable sluggish portamento on fast agility runs or brisk tempos (>= 96 BPM)
+        // Disable sluggish portamento on fast agility runs or brisk tempos (>= 96 BPM),
+        // except when an event explicitly requests a continuous vocal siren glide.
         val usePortamento = s.portamentoEnabled && ex.style == ExerciseStyle.LEGATO && ex.id != "agility_scale" && s.bpm < 96
-        layers.forEach { sh ->
-            var offB = 0f
-            var prevFreqHz: Double? = null
-            val panForLayer = when {
-                soloIdx == 0 -> -0.34f
-                soloIdx == 1 -> -0.12f
-                soloIdx == 2 -> 0.12f
-                soloIdx == 3 -> 0.34f
-                layers.size > 1 && sh >= 12 -> 0.20f
-                layers.size > 1 && sh < 12 -> -0.20f
-                else -> 0f
-            }
-            for ((evIdx, ev) in ex.events.withIndex()) {
-                val durSec = (ev.staccatoSecFactor ?: (ev.beats * 0.94f)) * bt
-                val vol = ((0.22f / kotlin.math.sqrt(ev.notes.size.toFloat())) / polyDiv) * guideScale
-                val primaryTargetMidi = s.rootMidi + sh + ev.notes.first()
-                val primaryFreqHz = toneFreq(primaryTargetMidi, s.rootMidi + sh, s)
-                ev.notes.forEachIndexed { nIdx, n ->
-                    val targetMidi = s.rootMidi + sh + n
-                    val fHz = toneFreq(targetMidi, s.rootMidi + sh, s)
-                    val glideFrom = if (usePortamento && evIdx > 0 && nIdx == 0) prevFreqHz else null
-                    val glideSec = if (glideFrom != null) (durSec * 0.28f).coerceIn(0.03f, 0.085f) else 0f
-                    synth.playScheduledTone(
-                        midi = targetMidi,
-                        delaySec = lead + poSec + offB * bt,
-                        durationSec = durSec,
-                        volume = vol,
-                        a4Hz = s.a4Hz,
-                        timbre = s.timbre,
-                        isPad = false,
-                        syllable = ev.syllable,
-                        stereoPan = panForLayer,
-                        freqHzOverride = fHz,
-                        glideFromFreqHz = glideFrom,
-                        glideDurationSec = glideSec,
-                        releaseSec = if (ex.style == ExerciseStyle.STACCATO) 0.18f else 0.34f
-                    )
+        if (guideScale > 0.005f) {
+            layers.forEach { sh ->
+                var offB = 0f
+                var prevFreqHz: Double? = null
+                val panForLayer = when {
+                    soloIdx == 0 -> -0.34f
+                    soloIdx == 1 -> -0.12f
+                    soloIdx == 2 -> 0.12f
+                    soloIdx == 3 -> 0.34f
+                    layers.size > 1 && sh >= 12 -> 0.20f
+                    layers.size > 1 && sh < 12 -> -0.20f
+                    else -> 0f
                 }
-                prevFreqHz = primaryFreqHz
-                offB += ev.beats
+                val layerWeight = when {
+                    soloIdx != null -> s.satbVoiceWeights.getOrElse(soloIdx) { 1.0f }
+                    sh >= 12 -> ((s.satbVoiceWeights.getOrElse(2) { 1f } + s.satbVoiceWeights.getOrElse(3) { 1f }) * 0.5f)
+                    else -> ((s.satbVoiceWeights.getOrElse(0) { 1f } + s.satbVoiceWeights.getOrElse(1) { 1f }) * 0.5f)
+                }.coerceIn(0.35f, 1.35f)
+
+                for ((evIdx, ev) in ex.events.withIndex()) {
+                    val durSec = (ev.staccatoSecFactor ?: (ev.beats * 0.94f)) * bt
+                    val vol = ((0.22f / kotlin.math.sqrt(ev.notes.size.toFloat())) / polyDiv) * guideScale * layerWeight
+                    val primaryTargetMidi = s.rootMidi + sh + ev.notes.first()
+                    val primaryFreqHz = toneFreq(primaryTargetMidi, s.rootMidi + sh, s)
+                    ev.notes.forEachIndexed { nIdx, n ->
+                        val targetMidi = s.rootMidi + sh + n
+                        val fHz = toneFreq(targetMidi, s.rootMidi + sh, s)
+                        val isContinuous = ev.isContinuousGlide && evIdx > 0 && nIdx == 0 && prevFreqHz != null
+                        val glideFrom = if (isContinuous || (usePortamento && evIdx > 0 && nIdx == 0)) prevFreqHz else null
+                        val glideSec = when {
+                            isContinuous -> durSec
+                            glideFrom != null -> (durSec * 0.28f).coerceIn(0.03f, 0.085f)
+                            else -> 0f
+                        }
+                        synth.playScheduledTone(
+                            midi = targetMidi,
+                            delaySec = lead + poSec + offB * bt,
+                            durationSec = durSec,
+                            volume = vol,
+                            a4Hz = s.a4Hz,
+                            timbre = s.timbre,
+                            isPad = false,
+                            syllable = ev.syllable,
+                            stereoPan = panForLayer,
+                            freqHzOverride = fHz,
+                            glideFromFreqHz = glideFrom,
+                            glideDurationSec = glideSec,
+                            releaseSec = if (ex.style == ExerciseStyle.STACCATO) 0.18f else 0.34f,
+                            allowGlideOnAllTimbres = isContinuous
+                        )
+                    }
+                    prevFreqHz = primaryFreqHz
+                    offB += ev.beats
+                }
             }
         }
 
@@ -2647,6 +3319,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         coachShift = layers.first()
         coachSingStartMs = tSingMs
 
+        _uiState.update { it.copy(melodyAnimActive = true) }
         animJob?.cancel()
         animJob = viewModelScope.launch {
             while (isActive && token == runToken) {
@@ -2666,15 +3339,13 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     curBeat in 0f..patBeats -> (0.58f + 0.28f * abs(sin(curBeat * PI.toFloat()))).coerceIn(0.35f, 0.92f)
                     else -> 0.22f
                 }
-                _uiState.update {
-                    it.copy(
-                        melodyAnimActive = true,
-                        melodyPrepProgress = prepProg,
-                        melodyCurrentBeat = curBeat,
-                        melodyInSing = inSing,
-                        studioSoundLevel = sndLevel
-                    )
-                }
+                _playbackAnimState.value = PlaybackAnimState(
+                    animActive = true,
+                    currentBeat = curBeat,
+                    inSing = inSing,
+                    prepProgress = prepProg,
+                    soundLevel = sndLevel
+                )
                 delay(28)
             }
         }
@@ -2682,7 +3353,21 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         sequenceJob = viewModelScope.launch {
             delay((lead * 1000f).toLong() + btVisLatencyMs)
             if (token != runToken) return@launch
-            val litStart = s.voices.indices.filter { i -> s.satbEnabled[i] && fits(s.voices[i], s.rootMidi, s) }.map { s.rootMidi + s.voices[it].shift }.toSet()
+            val litStart = buildSet {
+                if (isSatbChordActive) {
+                    addAll(
+                        ChoralMethodology.smartSatbChordNotes(
+                            voices = s.voices,
+                            satbEnabled = s.satbEnabled,
+                            rootMidi = s.rootMidi,
+                            bridgeEnabled = s.effectiveBridgeEnabled,
+                            melodyOffsetSemitones = ex.events.firstOrNull()?.notes?.firstOrNull() ?: 0
+                        )
+                    )
+                } else {
+                    for (sh in layers) add(s.rootMidi + sh)
+                }
+            }
             if (poBeats >= 4f) {
                 triggerHaptic(9)
                 _uiState.update { it.copy(cueText = "Cuenta… 1", cuePhase = CuePhase.BREATH, beatDotsTotal = 4, beatDotsActive = 0, litNotes = litStart) }
@@ -2732,16 +3417,31 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             for (ev in ex.events) {
                 if (token != runToken) return@launch
                 val lit = buildSet {
-                    for (i in s.voices.indices) {
-                        if (act[i]) ev.notes.forEach { n -> add(s.rootMidi + s.voices[i].shift + n) }
+                    if (isSatbChordActive) {
+                        addAll(
+                            ChoralMethodology.smartSatbChordNotes(
+                                voices = s.voices,
+                                satbEnabled = s.satbEnabled,
+                                rootMidi = s.rootMidi,
+                                bridgeEnabled = s.effectiveBridgeEnabled,
+                                melodyOffsetSemitones = ev.notes.firstOrNull() ?: 0
+                            )
+                        )
+                    }
+                    for (sh in layers) {
+                        ev.notes.forEach { n -> add(s.rootMidi + sh + n) }
                     }
                 }
-                _uiState.update {
-                    it.copy(
+                _uiState.update { curr ->
+                    curr.copy(
                         beatDotsActive = -1,
                         litNotes = lit,
-                        activeSyllable = ev.syllable,
-                        cueText = if (isCR) "Escucha" else "Canta",
+                        activeSyllable = curr.syllableOverride ?: ev.syllable,
+                        cueText = when {
+                            isCR -> "Escucha"
+                            soloReleaseCue -> "Canta sin guía"
+                            else -> "Canta"
+                        },
                         cuePhase = CuePhase.SING
                     )
                 }
@@ -2780,10 +3480,10 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
                 for (ev in ex.events) {
                     if (token != runToken) return@launch
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { curr ->
+                        curr.copy(
                             beatDotsActive = -1,
-                            activeSyllable = ev.syllable,
+                            activeSyllable = curr.syllableOverride ?: ev.syllable,
                             cueText = "¡Canta!",
                             cuePhase = CuePhase.LISTEN
                         )
@@ -2797,11 +3497,11 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             }
 
             if (tailBeats > 0.01f) {
-                _uiState.update {
-                    it.copy(
+                _uiState.update { curr ->
+                    curr.copy(
                         litNotes = emptySet(),
-                        activeSyllable = ex.events.firstOrNull()?.syllable ?: "BRRR",
-                        cueText = if (it.isPlaying) "Enlace…" else "Toca para empezar",
+                        activeSyllable = curr.syllableOverride ?: ex.events.firstOrNull()?.syllable ?: "BRRR",
+                        cueText = if (curr.isPlaying) "Enlace…" else "Toca para empezar",
                         cuePhase = CuePhase.IDLE
                     )
                 }
@@ -2810,6 +3510,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             }
 
             animJob?.cancel()
+            _playbackAnimState.value = PlaybackAnimState()
             _uiState.update { it.copy(melodyAnimActive = false, melodyCurrentBeat = -1f, melodyInSing = false, studioSoundLevel = 0f) }
 
             if (_uiState.value.isPlaying) {
@@ -2837,7 +3538,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val prevR = s.rootMidi
-        val nextEx = ChoralCatalog.exercises[routine.steps[nextStepIdx].exerciseIndex]
+        val nextEx = resolveStepExercise(s, routine.steps[nextStepIdx])
         if (s.directorStepPauseEnabled) {
             runToken++
             sequenceJob?.cancel()
@@ -2857,10 +3558,13 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 )
                 val act = updated.voices.indices.map { i -> updated.satbEnabled[i] && fits(updated.voices[i], updated.rootMidi, updated) }
                 val (aTxt, aLvl) = computeAlert(updated, updated.rootMidi, act, act, false)
+                val pauseCue = if (updated.isDirectorView) "Explica la fase ${nextStepIdx + 1} al coro" else "Fase ${nextStepIdx + 1} lista para empezar"
+                _playbackAnimState.value = PlaybackAnimState()
+                _breathAnimState.value = BreathAnimState()
                 updated.copy(
                     dirAlertText = aTxt,
                     dirAlertLevel = aLvl,
-                    cueText = "Explica la fase ${nextStepIdx + 1} al coro",
+                    cueText = pauseCue,
                     cuePhase = CuePhase.IDLE,
                     beatDotsActive = -1,
                     melodyAnimActive = false,
@@ -2868,7 +3572,10 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     breathPhase = BreathPhase.IDLE
                 )
             }
-            emitToast("Pausa de director · Explica «${nextEx.name}» al coro")
+            emitToast(
+                if (s.isDirectorView) "Pausa de director · Explica «${nextEx.name}» al coro"
+                else "Siguiente fase lista · «${nextEx.name}»"
+            )
             return
         }
         _uiState.update { curr ->
@@ -2894,11 +3601,16 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         if (routine != null) {
             val nextRepeat = s.routineStepRepeatCount + 1
             val currentStep = routine.steps[s.routineStepIndex]
-            val ascentTarget = (currentStep.steps / 2).coerceAtLeast(1)
+            val targetReps = ChoralMethodology.effectiveRepsForStep(
+                step = currentStep,
+                exercise = s.currentExercise,
+                sovtDurationSec = s.sovtDurationSec
+            )
+            val ascentTarget = (targetReps / 2).coerceAtLeast(1)
             if (currentStep.mode == SweepDirection.UP_DOWN && nextRepeat == ascentTarget && s.currentDirection > 0) {
                 routineShouldReverseAtHalf = true
             }
-            if (nextRepeat >= currentStep.steps) {
+            if (nextRepeat >= targetReps) {
                 advanceToNextRoutineStepOrFinish(s, routine)
                 return
             } else {
@@ -2932,10 +3644,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     advanceToNextRoutineStepOrFinish(s, routine)
                     return
                 }
-                _uiState.update { it.copy(sweepCompletedCycle = true) }
-                playResolvedFinalChord(s)
-                triggerCelebration("Recorrido agudo completado")
-                halt("Recorrido agudo terminado.", hard = false)
+                completeFreeExerciseNaturally(s, "Recorrido agudo completado", "Recorrido agudo terminado.")
                 return
             }
             nextDir = -1
@@ -2947,10 +3656,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     advanceToNextRoutineStepOrFinish(s, routine)
                     return
                 }
-                _uiState.update { it.copy(sweepCompletedCycle = true) }
-                playResolvedFinalChord(s)
-                triggerCelebration("Recorrido vocal completo")
-                halt("Recorrido terminado.", hard = false)
+                completeFreeExerciseNaturally(s, "Recorrido vocal completo", "Recorrido terminado.")
                 return
             }
         } else if (nextDir < 0 && !anyFit(candidate, s)) {
@@ -2958,13 +3664,11 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 advanceToNextRoutineStepOrFinish(s, routine)
                 return
             }
-            _uiState.update { it.copy(sweepCompletedCycle = true) }
-            playResolvedFinalChord(s)
-            triggerCelebration(if (hasReversed) "¡Calentamiento completo!" else "Descenso al registro grave listo")
-            halt(
+            completeFreeExerciseNaturally(
+                s,
+                if (hasReversed) "¡Calentamiento completo!" else "Descenso al registro grave listo",
                 if (hasReversed) "Calentamiento completo: agudos y graves recorridos."
-                else "Descenso completo hasta el registro grave.",
-                hard = false
+                else "Descenso completo hasta el registro grave."
             )
             return
         }
@@ -2985,6 +3689,27 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         launchCurrentPattern(seamlessFromPrevious = true)
     }
 
+    private fun completeFreeExerciseNaturally(
+        s: VocalCorUiState,
+        celebrationTitle: String,
+        toastMessage: String
+    ) {
+        val coachAcc = if (sessionAccuracyCount > 0) (sessionAccuracySum / sessionAccuracyCount) else lastCoachPhrasePct
+        val rec = ChoralMethodology.recommendNextExercise(
+            current = s.currentExercise,
+            allExercises = s.allExercises,
+            isDirectorView = s.isDirectorView,
+            activeRegister = s.activeRegister,
+            coachAccuracyPct = coachAcc,
+            isNaturalCompletion = true
+        )
+        _uiState.update { it.copy(sweepCompletedCycle = true) }
+        playResolvedFinalChord(s)
+        triggerCelebration(celebrationTitle)
+        halt(toastMessage, hard = false)
+        _uiState.update { it.copy(freeCompletionSummary = rec) }
+    }
+
     // --- Interactive Piano Keyboard ---
     fun onPianoKeyDown(pointerKey: String, midi: Int) {
         triggerHaptic(8)
@@ -2998,14 +3723,26 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         synth.noteOff(pointerKey)
     }
 
-    // --- Microphone, Coach, Tuner & Range Test ---
+    // --- Microphone, Coach, Tuner, BT Latency Calibration & Just 3rd Blend ---
     fun requestToggleCoach() {
         triggerHaptic()
-        if (_uiState.value.coachEnabled) {
+        val s = _uiState.value
+        if (s.coachEnabled) {
             stopMicInternal()
             return
         }
-        if (_uiState.value.coachMode == CoachMode.DEMO) {
+        if (s.currentExercise.isGuidedOnly) {
+            emitToast("El coach de afinación está disponible en ejercicios con tono musical.")
+            return
+        }
+        val btActive = s.bluetoothSpeakerMode || s.bluetoothOutputDetected
+        if (s.coachMode == CoachMode.DEMO) {
+            startCoachDemo()
+            return
+        }
+        if (btActive) {
+            _uiState.update { it.copy(coachMode = CoachMode.DEMO) }
+            emitToast("Corneta Bluetooth activa · Demo visual activada para proteger el audio del altavoz.")
             startCoachDemo()
             return
         }
@@ -3013,7 +3750,12 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setCoachMode(mode: CoachMode) {
-        val wasActive = _uiState.value.coachEnabled
+        val s = _uiState.value
+        val wasActive = s.coachEnabled
+        val btActive = s.bluetoothSpeakerMode || s.bluetoothOutputDetected
+        if (btActive && mode != CoachMode.DEMO) {
+            emitToast("Aviso: con corneta Bluetooth el micrófono puede captar eco del altavoz.")
+        }
         _uiState.update { it.copy(coachMode = mode) }
         if (wasActive) {
             stopMicInternal()
@@ -3035,24 +3777,220 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         _micPermissionRequests.tryEmit(MicPurpose.RANGE_TEST)
     }
 
+    fun requestStartBtLatencyCalibration() {
+        triggerHaptic(10)
+        if (_uiState.value.btLatencyCalibrating) {
+            cancelBluetoothCalibration()
+            return
+        }
+        _micPermissionRequests.tryEmit(MicPurpose.BT_CALIBRATION)
+    }
+
+    fun cancelBluetoothCalibration() {
+        stopMicInternal()
+        _uiState.update { it.copy(btLatencyCalibrating = false, btLatencyStatusText = "Calibración cancelada.") }
+    }
+
+    fun toggleJustBlendDrill() {
+        triggerHaptic(10)
+        if (_uiState.value.justBlendActive) {
+            stopMicInternal()
+            return
+        }
+        _micPermissionRequests.tryEmit(MicPurpose.JUST_BLEND)
+    }
+
+    fun stepJustBlendRoot(delta: Int) {
+        triggerHaptic(6)
+        val nextRoot = (_uiState.value.justBlendRootMidi + delta).coerceIn(36, 67)
+        _uiState.update { it.copy(justBlendRootMidi = nextRoot) }
+        if (_uiState.value.justBlendActive) {
+            startJustBlendDrone()
+        }
+    }
+
+    fun setJustBlendMinor(minor: Boolean) {
+        triggerHaptic(6)
+        _uiState.update { it.copy(justBlendMinor = minor, justBlendCents = null, justBlendInTune = false) }
+    }
+
     fun onMicPermissionGranted(purpose: MicPurpose) {
         when (purpose) {
             MicPurpose.COACH -> startCoachMic()
             MicPurpose.TUNER -> startTunerMic()
             MicPurpose.RANGE_TEST -> startRangeTestMic()
+            MicPurpose.BT_CALIBRATION -> startBtLatencyCalibrationMic()
+            MicPurpose.JUST_BLEND -> startJustBlendMic()
         }
     }
 
     fun onMicPermissionDenied(purpose: MicPurpose) {
         emitToast("Permiso de micrófono denegado. Puedes usar el modo Demo visual.")
-        if (purpose == MicPurpose.TUNER) {
-            _uiState.update {
+        when (purpose) {
+            MicPurpose.TUNER -> _uiState.update {
                 it.copy(
                     tunerMicStateLabel = "Sin permiso",
                     tunerVerdictState = VerdictState.BAD,
                     tunerVerdictTitle = "Micrófono bloqueado",
                     tunerVerdictSubtitle = "Concede el permiso de micrófono o pulsa Probar demo."
                 )
+            }
+            MicPurpose.BT_CALIBRATION -> _uiState.update {
+                it.copy(
+                    btLatencyCalibrating = false,
+                    btLatencyStatusText = "Permiso de micrófono necesario · ajusta el deslizador manualmente."
+                )
+            }
+            MicPurpose.JUST_BLEND -> {
+                if (_uiState.value.isPlaying || sequenceJob?.isActive == true) {
+                    halt("", hard = true)
+                }
+                stopMicInternal()
+                startJustBlendDrone()
+                _uiState.update { it.copy(justBlendActive = true, justBlendCents = null, justBlendInTune = false) }
+                emitToast("Sonando 1+5 justa sin medición de micrófono.")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun startJustBlendDrone() {
+        val s = _uiState.value
+        val root = s.justBlendRootMidi
+        val rootHz = NoteHelper.frequencyHzDouble(root, s.a4Hz, TuningSystem.JUST, root)
+        val fifthHz = ChoralMethodology.justFifthFrequencyHz(root, s.a4Hz)
+        synth.noteOn(
+            keyId = "just_blend",
+            midiNotes = listOf(root, root + 7),
+            a4Hz = s.a4Hz,
+            timbre = s.timbre,
+            syllable = "OO",
+            freqOverridesHz = listOf(rootHz, fifthHz)
+        )
+    }
+
+    private fun startJustBlendMic() {
+        if (_uiState.value.isPlaying || sequenceJob?.isActive == true) {
+            halt("", hard = true)
+        }
+        stopMicInternal()
+        startJustBlendDrone()
+        _uiState.update {
+            it.copy(
+                justBlendActive = true,
+                justBlendCents = null,
+                justBlendInTune = false
+            )
+        }
+        pitchDetector.start(
+            scope = viewModelScope,
+            onReading = { reading ->
+                val cur = _uiState.value
+                val freq = reading.frequencyHz
+                if (freq == null) {
+                    _uiState.update { it.copy(justBlendCents = null, justBlendInTune = false) }
+                } else {
+                    val targetThirdHz = ChoralMethodology.justThirdFrequencyHz(
+                        rootMidi = cur.justBlendRootMidi,
+                        a4Hz = cur.a4Hz,
+                        minor = cur.justBlendMinor
+                    )
+                    val cents = ChoralMethodology.centsFromTargetHz(freq, targetThirdHz)
+                    _uiState.update {
+                        it.copy(
+                            justBlendCents = cents,
+                            justBlendInTune = abs(cents) <= 10f
+                        )
+                    }
+                }
+            },
+            onError = { err ->
+                emitToast(err)
+                stopMicInternal()
+            }
+        )
+    }
+
+    private fun startBtLatencyCalibrationMic() {
+        if (_uiState.value.isPlaying || sequenceJob?.isActive == true) {
+            halt("", hard = true)
+        }
+        stopMicInternal()
+        synth.ensureStarted()
+        val pingSentMs = java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val peakDetectedMs = java.util.Collections.synchronizedList(mutableListOf<Long>())
+        var baselineRms = 0.012f
+        var baselineSamples = 0
+        var lastPeakMs = 0L
+
+        _uiState.update {
+            it.copy(
+                btLatencyCalibrating = true,
+                btLatencyStatusText = "Midiendo silencio base… acerca el móvil al altavoz"
+            )
+        }
+
+        pitchDetector.start(
+            scope = viewModelScope,
+            disableAec = true,
+            onReading = { reading ->
+                val now = SystemClock.elapsedRealtime()
+                if (pingSentMs.isEmpty()) {
+                    baselineSamples++
+                    baselineRms = baselineRms * 0.7f + reading.rmsLevel * 0.3f
+                } else {
+                    val threshold = maxOf(0.040f, baselineRms * 2.8f)
+                    if (reading.rmsLevel >= threshold && (now - lastPeakMs) > 380L) {
+                        lastPeakMs = now
+                        peakDetectedMs.add(now)
+                    }
+                }
+            },
+            onError = { err ->
+                btCalibrationJob?.cancel()
+                btCalibrationJob = null
+                pitchDetector.stop()
+                emitToast(err)
+                _uiState.update {
+                    it.copy(btLatencyCalibrating = false, btLatencyStatusText = "Error de micrófono: $err")
+                }
+            }
+        )
+
+        btCalibrationJob = viewModelScope.launch {
+            delay(450)
+            synth.triggerBluetoothWarmup(0.18f)
+            delay(250)
+            for (i in 1..3) {
+                if (!isActive || !_uiState.value.btLatencyCalibrating) return@launch
+                _uiState.update { it.copy(btLatencyStatusText = "Emitiendo pulso acústico $i/3…") }
+                pingSentMs.add(SystemClock.elapsedRealtime() + 40L)
+                synth.playMetronomeClick(0.04f, accent = true, withAirCue = false)
+                delay(920)
+            }
+            delay(350)
+            val measured = ChoralMethodology.estimateBluetoothLatencyFromPeaks(
+                pingSentMs = pingSentMs.toList(),
+                detectedPeakMs = peakDetectedMs.toList()
+            )
+            pitchDetector.stop()
+            if (measured != null) {
+                setBluetoothLatencyMs(measured)
+                _uiState.update {
+                    it.copy(
+                        btLatencyCalibrating = false,
+                        btLatencyStatusText = "Latencia medida: $measured ms (${baselineSamples.coerceAtLeast(1)} muestras base)"
+                    )
+                }
+                emitToast("Latencia Bluetooth calibrada en $measured ms.")
+            } else {
+                _uiState.update {
+                    it.copy(
+                        btLatencyCalibrating = false,
+                        btLatencyStatusText = "No se detectó eco claro · sube el volumen o ajusta el deslizador."
+                    )
+                }
+                emitToast("No se escuchó el pulso en el micrófono.")
             }
         }
     }
@@ -3062,6 +4000,9 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         demoJob = null
         coachDemoJob?.cancel()
         coachDemoJob = null
+        btCalibrationJob?.cancel()
+        btCalibrationJob = null
+        synth.noteOff("just_blend")
         pitchDetector.stop()
         coachListeningActive = false
         coachSamplesInternal.clear()
@@ -3077,6 +4018,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         tunerTimeWindow.clear()
         tunerLastMidi = null
 
+        _tunerVuLevel.value = 0f
         _uiState.update {
             it.copy(
                 coachEnabled = false,
@@ -3099,7 +4041,11 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 tunerVerdictTitle = "Pulsa Micrófono",
                 tunerVerdictSubtitle = "Comprueba altura y octava.",
                 tunerVerdictState = VerdictState.NEUTRAL,
-                rangeTestActive = false
+                rangeTestActive = false,
+                btLatencyCalibrating = false,
+                justBlendActive = false,
+                justBlendCents = null,
+                justBlendInTune = false
             )
         }
     }
@@ -3146,13 +4092,9 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 if (!coachListeningActive || !_uiState.value.melodyAnimActive) continue
                 val curBeat = (SystemClock.elapsedRealtime() - coachSingStartMs) / coachBeatDurationMs
                 val ex = _uiState.value.currentExercise
-                var acc = 0f
-                val ev = ex.events.firstOrNull { e ->
-                    val hit = curBeat >= acc && curBeat < acc + e.beats
-                    acc += e.beats
-                    hit
-                } ?: continue
-                val targetMidi = _uiState.value.rootMidi + coachShift + ev.notes.first() + sin(curBeat * 3f) * 0.12f
+                if (curBeat < 0f || curBeat >= ex.totalBeats) continue
+                val expectedOffset = ChoralMethodology.expectedOffsetAtBeat(ex, curBeat)
+                val targetMidi = _uiState.value.rootMidi + coachShift + expectedOffset + sin(curBeat * 3f) * 0.12f
                 val freq = _uiState.value.a4Hz * 2.0.pow((targetMidi - 69.0) / 12.0).toFloat()
                 processCoachPitch(freq)
             }
@@ -3188,22 +4130,16 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         val curBeat = (SystemClock.elapsedRealtime() - coachSingStartMs) / coachBeatDurationMs
         if (curBeat < 0f || curBeat > coachTotalBeats) return
 
-        var acc = 0f
-        val ev = s.currentExercise.events.firstOrNull { e ->
-            val hit = curBeat >= acc && curBeat < acc + e.beats
-            acc += e.beats
-            hit
-        } ?: return
-
+        val expectedOffset = ChoralMethodology.expectedOffsetAtBeat(s.currentExercise, curBeat)
         val detectedMidi = NoteHelper.midiFromFrequency(freqHz, s.a4Hz).toFloat()
         val target = if (s.guideMode == GuideVoiceMode.BOTH && s.isDirectorView) {
-            val tM = (s.rootMidi + ev.notes.first()).toFloat()
-            val tW = (s.rootMidi + 12 + ev.notes.first()).toFloat()
+            val tM = s.rootMidi + expectedOffset
+            val tW = s.rootMidi + 12 + expectedOffset
             val eM = abs(detectedMidi - tM - 12f * ((detectedMidi - tM) / 12f).roundToInt())
             val eW = abs(detectedMidi - tW - 12f * ((detectedMidi - tW) / 12f).roundToInt())
             if (eM <= eW) tM else tW
         } else {
-            (s.rootMidi + coachShift + ev.notes.first()).toFloat()
+            s.rootMidi + coachShift + expectedOffset
         }
 
         val diff = detectedMidi - target
@@ -3256,6 +4192,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         }
         val okCnt = samples.count { abs(it.diffSemitones) <= 0.35f }
         val pct = ((okCnt.toFloat() / samples.size) * 100f).roundToInt()
+        lastCoachPhrasePct = pct
         if (sessionStartMs > 0L) {
             sessionAccuracySum += pct
             sessionAccuracyCount++
@@ -3393,7 +4330,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 }
                 val freq = _uiState.value.a4Hz * 2.0.pow((exp + semOff - 69.0) / 12.0).toFloat()
                 val vu = (0.45f + sin(step * 0.4f) * 0.18f).coerceIn(0f, 1f)
-                _uiState.update { it.copy(tunerVuLevel = vu) }
+                _tunerVuLevel.value = vu
                 updateTunerVerdict(freq, rmsLevel = 0.09f)
                 delay(60)
             }
@@ -3426,7 +4363,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             scope = viewModelScope,
             onReading = { reading ->
                 val vu = (reading.rmsLevel * 8.5f).coerceIn(0f, 1f)
-                _uiState.update { it.copy(tunerVuLevel = vu) }
+                _tunerVuLevel.value = vu
                 if (SystemClock.elapsedRealtime() >= listenAfterElapsed) {
                     if (!captureArmed) {
                         captureArmed = true
@@ -3455,6 +4392,8 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
         val exp = s.tunerTargetMidi
         val nowMs = SystemClock.elapsedRealtime()
 
+        val hideLive = s.tunerShowAfterPhrase && s.tunerMicActive && freqHz != null
+
         if (freqHz == null) {
             val wasVoiced = tunerInVoicedSegment
             if (wasVoiced && tunerCurrentNoteSamples.isNotEmpty()) {
@@ -3462,13 +4401,35 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 tunerNoteWindow.addLast(noteMean)
                 while (tunerNoteWindow.size > 8) tunerNoteWindow.removeFirst()
             }
-            val delayedSummary = if (wasVoiced && s.tunerShowAfterPhrase && tunerPhraseSamples.size >= 5) {
-                val meanAbs = tunerPhraseSamples.map { abs(it) }.average().roundToInt()
-                val meanSigned = tunerPhraseSamples.average().roundToInt()
+            val finishedSamples = if (wasVoiced && s.tunerShowAfterPhrase && tunerPhraseSamples.size >= 5) {
+                tunerPhraseSamples.toList()
+            } else {
+                emptyList()
+            }
+            val delayedAbsMean = finishedSamples.takeIf { it.isNotEmpty() }?.map { abs(it) }?.average()?.toFloat()
+            val delayedSignedMean = finishedSamples.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+            val delayedSummary = if (delayedAbsMean != null && delayedSignedMean != null) {
+                val meanAbs = delayedAbsMean.roundToInt()
+                val meanSigned = delayedSignedMean.roundToInt()
                 val signStr = if (meanSigned >= 0) "+$meanSigned" else "$meanSigned"
                 "Frase medida: precisión ±$meanAbs cents · deriva $signStr cents"
             } else {
                 s.tunerDelayedSummaryText
+            }
+            if (finishedSamples.size >= 18 && delayedAbsMean != null && delayedAbsMean <= 12f) {
+                val nowWall = System.currentTimeMillis()
+                if (nowWall - lastAccuracyMilestoneMs > 60_000L) {
+                    lastAccuracyMilestoneMs = nowWall
+                    val accInt = (100 - delayedAbsMean.roundToInt()).coerceIn(85, 100)
+                    viewModelScope.launch {
+                        localRepo.recordMilestone(
+                            kind = "ACCURACY",
+                            title = "Precisión coral: ±${delayedAbsMean.roundToInt()} cents",
+                            metricValue = accInt,
+                            detailText = "Frase sostenida en ${NoteHelper.noteName(exp, s.noteNotation)} (${s.tuningSystem.label})."
+                        )
+                    }
+                }
             }
             tunerCurrentNoteSamples.clear()
             tunerPhraseSamples.clear()
@@ -3486,8 +4447,24 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 tunerTimeWindow.removeFirst()
             }
 
-            val driftAvg = if (tunerNoteWindow.isNotEmpty()) tunerNoteWindow.average().toFloat() else null
-            val hist = (s.tunerHistory + null).takeLast(65)
+            val driftAvg = delayedSignedMean
+                ?: if (tunerNoteWindow.isNotEmpty()) tunerNoteWindow.average().toFloat() else null
+            val hist = if (s.tunerShowAfterPhrase) emptyList() else (s.tunerHistory + null).takeLast(65)
+            val revealVerdictState = when {
+                delayedAbsMean == null -> VerdictState.NEUTRAL
+                delayedAbsMean <= s.tunerToleranceCents -> VerdictState.OK
+                else -> VerdictState.BAD
+            }
+            val revealTitle = if (delayedAbsMean != null && delayedSignedMean != null) {
+                if (delayedAbsMean <= s.tunerToleranceCents) {
+                    "Frase afinada (±${delayedAbsMean.roundToInt()} cents)"
+                } else {
+                    val dirWord = if (delayedSignedMean >= 0f) "alta" else "baja"
+                    "Tendencia $dirWord (±${delayedAbsMean.roundToInt()} cents)"
+                }
+            } else {
+                "Canta ${NoteHelper.noteName(exp, s.noteNotation)}"
+            }
             _uiState.update {
                 it.copy(
                     tunerCents = null,
@@ -3497,26 +4474,33 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     tunerHistory = hist,
                     tunerTimeSeries = tunerTimeWindow.toList(),
                     tunerConfidence = TunerConfidence.HIGH,
+                    tunerNoteAccuracyCents = delayedAbsMean ?: it.tunerNoteAccuracyCents,
                     tunerDriftCents = driftAvg,
                     tunerDelayedSummaryText = delayedSummary,
                     hasSelfRecording = pitchDetector.hasCapturedAudio(),
-                    tunerVerdictState = VerdictState.NEUTRAL,
-                    tunerVerdictTitle = "Canta ${NoteHelper.noteName(exp, s.noteNotation)}",
-                    tunerVerdictSubtitle = "Silencio"
+                    tunerVerdictState = revealVerdictState,
+                    tunerVerdictTitle = revealTitle,
+                    tunerVerdictSubtitle = delayedSummary ?: "Silencio"
                 )
             }
             return
         }
 
-        val d = NoteHelper.midiFromFrequency(freqHz, s.a4Hz)
-        val diff = d - exp
+        val targetHz = NoteHelper.frequencyHzDouble(exp, s.a4Hz, s.tuningSystem, s.rootMidi)
+        val totalCentsVsTarget = if (s.tuningSystem == TuningSystem.JUST) {
+            1200.0 * kotlin.math.log2(freqHz.toDouble() / targetHz)
+        } else {
+            (NoteHelper.midiFromFrequency(freqHz, s.a4Hz) - exp) * 100.0
+        }
+        val diff = totalCentsVsTarget / 100.0
+        val d = exp + diff
         val oct = (diff / 12.0).roundToInt()
         val rest = diff - oct * 12.0
         val cents = ((d - d.roundToInt()) * 100.0).roundToInt()
         val sung = NoteHelper.noteName(d.roundToInt(), s.noteNotation)
         val rawCents = (rest * 100.0).toFloat()
         tunerSmoothCents += (rawCents - tunerSmoothCents) * 0.35f
-        val hist = (s.tunerHistory + tunerSmoothCents.coerceIn(-55f, 55f)).takeLast(65)
+        val hist = if (hideLive) emptyList() else (s.tunerHistory + tunerSmoothCents.coerceIn(-55f, 55f)).takeLast(65)
 
         val leapSemitones = tunerLastMidi?.let { abs(d - it) } ?: 0.0
         tunerLastMidi = d
@@ -3612,22 +4596,42 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             ((tunerNoteWindow.sum() + rawCents) / (tunerNoteWindow.size + 1))
         } else rawCents
 
-        _uiState.update {
-            it.copy(
-                tunerCents = rawCents,
-                tunerDetectedNote = sung,
-                tunerVibratoLabel = vibLabel,
-                tunerScoopWarning = if (tunerScoopDetected) "Arrastre ascendente al inicio" else null,
-                tunerHistory = hist,
-                tunerTimeSeries = tunerTimeWindow.toList(),
-                tunerConfidence = confidence,
-                tunerNoteAccuracyCents = noteAcc,
-                tunerDriftCents = liveDrift,
-                hasSelfRecording = pitchDetector.hasCapturedAudio(),
-                tunerVerdictState = state,
-                tunerVerdictTitle = title,
-                tunerVerdictSubtitle = "Detectada: $sung (${freqHz.roundToInt()} Hz) · Objetivo: ${NoteHelper.noteName(exp, s.noteNotation)}"
-            )
+        if (hideLive) {
+            _uiState.update {
+                it.copy(
+                    tunerCents = null,
+                    tunerDetectedNote = null,
+                    tunerVibratoLabel = null,
+                    tunerScoopWarning = null,
+                    tunerHistory = emptyList(),
+                    tunerTimeSeries = emptyList(),
+                    tunerConfidence = TunerConfidence.HIGH,
+                    tunerNoteAccuracyCents = null,
+                    tunerDriftCents = null,
+                    hasSelfRecording = pitchDetector.hasCapturedAudio(),
+                    tunerVerdictState = VerdictState.NEUTRAL,
+                    tunerVerdictTitle = "Grabando frase…",
+                    tunerVerdictSubtitle = "Al terminar la frase verás la afinación y deriva."
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    tunerCents = rawCents,
+                    tunerDetectedNote = sung,
+                    tunerVibratoLabel = vibLabel,
+                    tunerScoopWarning = if (tunerScoopDetected) "Arrastre ascendente al inicio" else null,
+                    tunerHistory = hist,
+                    tunerTimeSeries = tunerTimeWindow.toList(),
+                    tunerConfidence = confidence,
+                    tunerNoteAccuracyCents = noteAcc,
+                    tunerDriftCents = liveDrift,
+                    hasSelfRecording = pitchDetector.hasCapturedAudio(),
+                    tunerVerdictState = state,
+                    tunerVerdictTitle = title,
+                    tunerVerdictSubtitle = "Detectada: $sung (${freqHz.roundToInt()} Hz) · Objetivo: ${NoteHelper.noteName(exp, s.noteNotation)}"
+                )
+            }
         }
     }
 
@@ -3654,7 +4658,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             scope = viewModelScope,
             onReading = { reading ->
                 val vu = (reading.rmsLevel * 8.5f).coerceIn(0f, 1f)
-                _uiState.update { it.copy(tunerVuLevel = vu) }
+                _tunerVuLevel.value = vu
                 if (reading.frequencyHz != null) {
                     val m = NoteHelper.midiFromFrequency(reading.frequencyHz, _uiState.value.a4Hz).roundToInt()
                     rangeTestLastMidi = m
@@ -3695,9 +4699,11 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { curr ->
                     val updatedVoices = curr.voices.toMutableList()
                     val def = ChoralCatalog.defaultVoices[vi]
+                    val newLo = lo.coerceIn(NoteHelper.MIN_MIDI, def.hiFull - 6)
+                    val newHi = hi.coerceIn(newLo + 6, 84)
                     updatedVoices[vi] = updatedVoices[vi].copy(
-                        loFull = minOf(lo, def.loFull).coerceAtLeast(NoteHelper.MIN_MIDI),
-                        hiFull = maxOf(hi, def.hiFull).coerceAtMost(84)
+                        loFull = newLo,
+                        hiFull = newHi
                     )
                     val updatedZones = curr.passaggioZones.toMutableList()
                     val defZone = ChoralCatalog.defaultPassaggioZones[vi]
@@ -3707,13 +4713,23 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     curr.copy(voices = updatedVoices, passaggioZones = updatedZones)
                 }
                 stopMicInternal()
+                val notation = _uiState.value.noteNotation
+                val rangeSummary = "${NoteHelper.noteName(lo, notation)} – ${NoteHelper.noteName(hi, notation)}"
                 _uiState.update {
                     it.copy(
                         rangeTestResultTitle = "Tu perfil: ${classification.profileName}",
-                        rangeTestResultSubtitle = "Cuerda coral: ${_uiState.value.voices[vi].fullName} (Grave ${NoteHelper.noteName(lo, it.noteNotation)} · Centro ${NoteHelper.noteName(comf, it.noteNotation)} · Agudo ${NoteHelper.noteName(hi, it.noteNotation)})"
+                        rangeTestResultSubtitle = "Cuerda coral: ${_uiState.value.voices[vi].fullName} (Grave ${NoteHelper.noteName(lo, notation)} · Centro ${NoteHelper.noteName(comf, notation)} · Agudo ${NoteHelper.noteName(hi, notation)})"
                     )
                 }
                 setRole(classification.role, applyDefaults = false)
+                viewModelScope.launch {
+                    localRepo.recordMilestone(
+                        kind = "RANGE",
+                        title = "Tesitura: ${classification.profileName}",
+                        metricValue = hi - lo,
+                        detailText = "${_uiState.value.voices[vi].fullName} ($rangeSummary)"
+                    )
+                }
                 triggerCelebration("Perfil vocal calibrado · ${classification.profileName}")
                 emitToast("Perfil: ${classification.profileName} → ${_uiState.value.voices[vi].fullName}")
             }

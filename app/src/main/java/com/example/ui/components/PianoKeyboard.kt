@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -128,6 +129,25 @@ fun PianoKeyboard(
 
     val menRoot = rootMidi
     val womenRoot = rootMidi + 12
+    val showMenRoot = if (isDirectorView) {
+        satbEnabled.getOrElse(0) { false } || satbEnabled.getOrElse(1) { false }
+    } else {
+        centerMidi == menRoot
+    }
+    val showWomenRoot = if (isDirectorView) {
+        satbEnabled.getOrElse(2) { false } || satbEnabled.getOrElse(3) { false }
+    } else {
+        centerMidi == womenRoot
+    }
+    val activePointers = remember { mutableMapOf<PointerId, Int>() }
+    DisposableEffect(Unit) {
+        onDispose {
+            activePointers.forEach { (pid, midi) ->
+                onKeyUp("ptr_${pid.value}", midi)
+            }
+            activePointers.clear()
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -195,8 +215,12 @@ fun PianoKeyboard(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isDirectorView) {
-                        RootLegendBadge("H", NoteHelper.noteName(menRoot, notation), ext.bass)
-                        RootLegendBadge("M", NoteHelper.noteName(womenRoot, notation), ext.mezzo)
+                        if (showMenRoot) {
+                            RootLegendBadge("H", NoteHelper.noteName(menRoot, notation), ext.bass)
+                        }
+                        if (showWomenRoot) {
+                            RootLegendBadge("M", NoteHelper.noteName(womenRoot, notation), ext.mezzo)
+                        }
                     } else {
                         RootLegendBadge("Guía", NoteHelper.noteName(centerMidi, notation), ext.accentAmber)
                     }
@@ -215,7 +239,6 @@ fun PianoKeyboard(
                             .width(totalWidth)
                             .height(whiteKeyHeight)
                             .pointerInput(whiteMidis) {
-                                val activePointers = mutableMapOf<PointerId, Int>()
                                 awaitPointerEventScope {
                                     while (true) {
                                         val event = awaitPointerEvent()
@@ -255,8 +278,8 @@ fun PianoKeyboard(
                                 val isHeld = midi in heldKeys
                                 val isPressed = isHeld || isLit
                                 val isInScale = midi in activeScaleNotes
-                                val isMenRoot = midi == menRoot
-                                val isWomenRoot = midi == womenRoot
+                                val isMenRoot = showMenRoot && midi == menRoot
+                                val isWomenRoot = showWomenRoot && midi == womenRoot
                                 val bgColor = when {
                                     isHeld -> MaterialTheme.colorScheme.primary
                                     isLit -> MaterialTheme.colorScheme.primaryContainer
@@ -350,8 +373,8 @@ fun PianoKeyboard(
                             val isHeld = midi in heldKeys
                             val isPressed = isHeld || isLit
                             val isInScale = midi in activeScaleNotes
-                            val isMenRoot = midi == menRoot
-                            val isWomenRoot = midi == womenRoot
+                            val isMenRoot = showMenRoot && midi == menRoot
+                            val isWomenRoot = showWomenRoot && midi == womenRoot
 
                             val bgColor = when {
                                 isHeld -> MaterialTheme.colorScheme.primary

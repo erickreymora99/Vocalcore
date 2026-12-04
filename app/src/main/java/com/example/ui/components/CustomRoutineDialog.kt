@@ -52,14 +52,17 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.ChoralCatalog
 import com.example.model.RoutineStep
 import com.example.model.SweepDirection
+import com.example.model.VocalExercise
 import com.example.model.VocalRoutine
 import com.example.ui.theme.LocalVocalCorColors
 
 @Composable
 fun CustomRoutineDialog(
+    availableExercises: List<VocalExercise> = ChoralCatalog.exercises,
     onSave: (name: String, description: String, steps: List<RoutineStep>) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val exerciseChoices = availableExercises.ifEmpty { ChoralCatalog.exercises }
     val ext = LocalVocalCorColors.current
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -100,7 +103,7 @@ fun CustomRoutineDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Combina hasta 6 fases con tus ejercicios, tempo y dirección favoritos.",
+                    text = "Combina hasta 12 fases con tus ejercicios o patrones propios, tempo y dirección.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -133,23 +136,24 @@ fun CustomRoutineDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "FASES (${steps.size}/6)",
+                        text = "FASES (${steps.size}/12)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    if (steps.size < 6) {
+                    if (steps.size < 12) {
                         OutlinedButton(
                             onClick = {
-                                val nextIdx = (steps.size * 2) % ChoralCatalog.exercises.size
-                                val nextEx = ChoralCatalog.exercises[nextIdx]
+                                val nextIdx = (steps.size * 2) % exerciseChoices.size
+                                val nextEx = exerciseChoices[nextIdx]
                                 steps.add(
                                     RoutineStep(
                                         exerciseIndex = nextIdx,
-                                        bpm = 92,
+                                        bpm = nextEx.defaultBpm.coerceIn(56, 152),
                                         steps = 6,
                                         mode = SweepDirection.UP_DOWN,
                                         label = nextEx.name,
-                                        durationSecOverride = if (nextEx.isGuidedOnly) nextEx.defaultGuidedSeconds else null
+                                        durationSecOverride = if (nextEx.isGuidedOnly) nextEx.defaultGuidedSeconds else null,
+                                        customExerciseId = nextEx.id.takeIf { it.startsWith("custom_pat_") }
                                     )
                                 )
                             },
@@ -205,6 +209,10 @@ fun CustomRoutineDialog(
                                 }
                             }
 
+                            val selectedEx = step.customExerciseId?.let { id ->
+                                exerciseChoices.firstOrNull { it.id == id }
+                            } ?: exerciseChoices.getOrElse(step.exerciseIndex) { ChoralCatalog.exercises.first() }
+
                             Box(modifier = Modifier.fillMaxWidth()) {
                                 OutlinedButton(
                                     onClick = { exMenuOpen = true },
@@ -215,7 +223,7 @@ fun CustomRoutineDialog(
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Text(
-                                        text = ChoralCatalog.exercises[step.exerciseIndex].name,
+                                        text = selectedEx.name,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
@@ -226,16 +234,17 @@ fun CustomRoutineDialog(
                                     expanded = exMenuOpen,
                                     onDismissRequest = { exMenuOpen = false }
                                 ) {
-                                    ChoralCatalog.exercises.forEach { ex ->
+                                    exerciseChoices.forEachIndexed { choiceIdx, ex ->
+                                        val isCustom = ex.id.startsWith("custom_pat_")
                                         DropdownMenuItem(
-                                            text = { Text(ex.name) },
+                                            text = { Text(if (isCustom) "★ ${ex.name}" else ex.name) },
                                             onClick = {
                                                 steps[idx] = step.copy(
-                                                    exerciseIndex = ex.index,
+                                                    exerciseIndex = if (isCustom) choiceIdx else ex.index,
                                                     label = ex.name,
-                                                    durationSecOverride = if (ex.isGuidedOnly) {
-                                                        step.durationSecOverride ?: ex.defaultGuidedSeconds
-                                                    } else null
+                                                    bpm = ex.defaultBpm.coerceIn(56, 152),
+                                                    durationSecOverride = if (ex.isGuidedOnly) ex.defaultGuidedSeconds else null,
+                                                    customExerciseId = ex.id.takeIf { isCustom }
                                                 )
                                                 exMenuOpen = false
                                             }
@@ -244,7 +253,6 @@ fun CustomRoutineDialog(
                                 }
                             }
 
-                            val selectedEx = ChoralCatalog.exercises[step.exerciseIndex]
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -262,15 +270,15 @@ fun CustomRoutineDialog(
                                     tagPrefix = "custom_step_bpm_$idx"
                                 )
                                 if (selectedEx.isGuidedOnly) {
-                                    val durSec = (step.durationSecOverride ?: selectedEx.defaultGuidedSeconds).coerceIn(20, 90)
+                                    val durSec = (step.durationSecOverride ?: selectedEx.defaultGuidedSeconds).coerceIn(15, 120)
                                     StepNumericControl(
                                         label = "Durac.",
                                         valueText = "${durSec}s",
                                         onMinus = {
-                                            steps[idx] = step.copy(durationSecOverride = (durSec - 5).coerceAtLeast(20))
+                                            steps[idx] = step.copy(durationSecOverride = (durSec - 5).coerceAtLeast(15))
                                         },
                                         onPlus = {
-                                            steps[idx] = step.copy(durationSecOverride = (durSec + 5).coerceAtMost(90))
+                                            steps[idx] = step.copy(durationSecOverride = (durSec + 5).coerceAtMost(120))
                                         },
                                         tagPrefix = "custom_step_count_$idx"
                                     )
@@ -282,7 +290,7 @@ fun CustomRoutineDialog(
                                             steps[idx] = step.copy(steps = (step.steps - 1).coerceAtLeast(2))
                                         },
                                         onPlus = {
-                                            steps[idx] = step.copy(steps = (step.steps + 1).coerceAtMost(14))
+                                            steps[idx] = step.copy(steps = (step.steps + 1).coerceAtMost(16))
                                         },
                                         tagPrefix = "custom_step_count_$idx"
                                     )

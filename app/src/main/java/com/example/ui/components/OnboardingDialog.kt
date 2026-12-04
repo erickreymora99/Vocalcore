@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +46,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +64,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +80,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.example.R
 import com.example.model.ChoralCatalog
 import com.example.model.GuideVoiceMode
@@ -79,6 +98,7 @@ import com.example.model.NoteHelper
 import com.example.model.NoteNotation
 import com.example.model.SweepDirection
 import com.example.model.UserRole
+import com.example.model.VocalExercise
 import com.example.model.WarmupPhase
 import com.example.ui.VocalCorUiState
 import com.example.ui.theme.LocalVocalCorColors
@@ -89,7 +109,8 @@ fun OnboardingDialog(
     onPickRole: (UserRole) -> Unit,
     onPreviewRole: (UserRole) -> Unit,
     onOpenRangeTest: () -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    notation: NoteNotation = NoteNotation.LATIN
 ) {
     val ext = LocalVocalCorColors.current
     Dialog(
@@ -151,16 +172,21 @@ fun OnboardingDialog(
                     color = ext.inkSecondary
                 )
 
-                RoleOptionCard("Soprano", "Registro agudo femenino (Do4 – Fa5+)", ext.soprano, "onboarding_role_soprano", { onPickRole(UserRole.SOPRANO) }) {
+                val sopRange = "${NoteHelper.noteName(60, notation)} – ${NoteHelper.noteName(77, notation)}+"
+                val mezRange = "${NoteHelper.noteName(57, notation)} – ${NoteHelper.noteName(72, notation)}+"
+                val tenRange = "${NoteHelper.noteName(48, notation)} – ${NoteHelper.noteName(65, notation)}+"
+                val basRange = "${NoteHelper.noteName(45, notation)} – ${NoteHelper.noteName(60, notation)}+"
+
+                RoleOptionCard("Soprano", "Registro agudo femenino ($sopRange)", ext.soprano, "onboarding_role_soprano", { onPickRole(UserRole.SOPRANO) }) {
                     onPreviewRole(UserRole.SOPRANO)
                 }
-                RoleOptionCard("Mezzo / Contralto", "Registro medio / grave femenino (La3 – Do5+)", ext.mezzo, "onboarding_role_mezzo", { onPickRole(UserRole.MEZZO) }) {
+                RoleOptionCard("Mezzo / Contralto", "Registro medio / grave femenino ($mezRange)", ext.mezzo, "onboarding_role_mezzo", { onPickRole(UserRole.MEZZO) }) {
                     onPreviewRole(UserRole.MEZZO)
                 }
-                RoleOptionCard("Tenor", "Registro agudo masculino (Do3 – Fa4+)", ext.tenor, "onboarding_role_tenor", { onPickRole(UserRole.TENOR) }) {
+                RoleOptionCard("Tenor", "Registro agudo masculino ($tenRange)", ext.tenor, "onboarding_role_tenor", { onPickRole(UserRole.TENOR) }) {
                     onPreviewRole(UserRole.TENOR)
                 }
-                RoleOptionCard("Barítono / Bajo", "Registro medio / grave masculino (La2 – Do4+)", ext.bass, "onboarding_role_bass", { onPickRole(UserRole.BASS) }) {
+                RoleOptionCard("Barítono / Bajo", "Registro medio / grave masculino ($basRange)", ext.bass, "onboarding_role_bass", { onPickRole(UserRole.BASS) }) {
                     onPreviewRole(UserRole.BASS)
                 }
 
@@ -260,15 +286,42 @@ private fun RoleOptionCard(
     }
 }
 
+private enum class PickerPhaseFilter(val label: String) {
+    ALL("Todo"),
+    WARMUP("Cuerpo / SOVT"),
+    RESONANCE("Resonancia"),
+    EXTENSION("Pasaje"),
+    AGILITY("Agilidad / Empaste"),
+    CUSTOM("Propios")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExercisePickerSheet(
     selectedIndex: Int,
     onSelectExercise: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    exercises: List<VocalExercise> = ChoralCatalog.exercises,
+    onCreateCustomPattern: (() -> Unit)? = null,
+    onDeleteCustomPattern: ((String) -> Unit)? = null
 ) {
     val ext = LocalVocalCorColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val customPatterns = exercises.filter { it.id.startsWith("custom_pat_") }
+    val catalogExercises = exercises.filterNot { it.id.startsWith("custom_pat_") }
+    var activeFilter by remember { mutableStateOf(PickerPhaseFilter.ALL) }
+
+    BackHandler(onBack = onDismiss)
+
+    val visiblePhases = when (activeFilter) {
+        PickerPhaseFilter.ALL -> WarmupPhase.entries
+        PickerPhaseFilter.WARMUP -> listOf(WarmupPhase.BODY, WarmupPhase.BREATH, WarmupPhase.SOVT)
+        PickerPhaseFilter.RESONANCE -> listOf(WarmupPhase.ONSET, WarmupPhase.RESONANCE)
+        PickerPhaseFilter.EXTENSION -> listOf(WarmupPhase.EXTENSION)
+        PickerPhaseFilter.AGILITY -> listOf(WarmupPhase.AGILITY, WarmupPhase.UNIFICATION, WarmupPhase.COOLDOWN)
+        PickerPhaseFilter.CUSTOM -> emptyList()
+    }
+    val showCustomSection = (activeFilter == PickerPhaseFilter.ALL || activeFilter == PickerPhaseFilter.CUSTOM) && customPatterns.isNotEmpty()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -283,14 +336,131 @@ fun ExercisePickerSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Secuencia de 9 fases",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Secuencia de 9 fases",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (onCreateCustomPattern != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onCreateCustomPattern()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("picker_create_pattern_button")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Crear patrón")
+                    }
+                }
+            }
 
-            WarmupPhase.entries.forEach { phase ->
-                val list = ChoralCatalog.exercises.filter { it.phase == phase }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PickerPhaseFilter.entries.forEach { filter ->
+                    if (filter == PickerPhaseFilter.CUSTOM && customPatterns.isEmpty()) return@forEach
+                    val selected = activeFilter == filter
+                    FilterChip(
+                        selected = selected,
+                        onClick = { activeFilter = filter },
+                        label = { Text(filter.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ext.accentAmber.copy(alpha = 0.16f),
+                            selectedLabelColor = ext.accentAmber
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("picker_filter_${filter.name.lowercase()}")
+                    )
+                }
+            }
+
+            if (showCustomSection) {
+                Text(
+                    text = "Tus patrones propios",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ext.accentAmber
+                )
+                customPatterns.forEach { ex ->
+                    val globalIdx = exercises.indexOfFirst { it.id == ex.id }
+                    val selected = globalIdx == selectedIndex
+                    Surface(
+                        onClick = {
+                            if (globalIdx >= 0) onSelectExercise(globalIdx)
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) ext.accentAmber else ext.lineSubtle
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .testTag("exercise_option_${ex.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ex.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${ex.scalePatternLabel} · ${ex.defaultBpm} ppm",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.inkSecondary
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = "Seleccionado",
+                                    tint = ext.accentAmber,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            if (onDeleteCustomPattern != null) {
+                                IconButton(
+                                    onClick = { onDeleteCustomPattern(ex.id) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("delete_pattern_${ex.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Filled.DeleteOutline,
+                                        contentDescription = "Eliminar patrón ${ex.name}",
+                                        tint = ext.inkSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            visiblePhases.forEach { phase ->
+                val list = catalogExercises.filter { it.phase == phase }
                 if (list.isNotEmpty()) {
                     Text(
                         text = "Fase ${phase.order} · ${phase.label}",
@@ -298,10 +468,11 @@ fun ExercisePickerSheet(
                         color = ext.accentAmber
                     )
                     list.forEach { ex ->
-                        val selected = ex.index == selectedIndex
+                        val globalIdx = exercises.indexOfFirst { it.id == ex.id }.takeIf { it >= 0 } ?: ex.index
+                        val selected = globalIdx == selectedIndex
                         Surface(
                             onClick = {
-                                onSelectExercise(ex.index)
+                                onSelectExercise(globalIdx)
                                 onDismiss()
                             },
                             shape = RoundedCornerShape(8.dp),
@@ -368,6 +539,7 @@ fun RootNotePickerDialog(
 ) {
     val ext = LocalVocalCorColors.current
     val validRoots = (NoteHelper.MIN_MIDI..NoteHelper.MAX_MIDI).filter(fitsRoot)
+    BackHandler(onBack = onDismiss)
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -672,7 +844,7 @@ fun PianoBottomSheet(
                 notation = uiState.noteNotation,
                 litNotes = uiState.litNotes,
                 heldKeys = uiState.heldKeys,
-                bridgeEnabled = uiState.bridgeEnabled,
+                bridgeEnabled = uiState.effectiveBridgeEnabled,
                 isDirectorView = uiState.isDirectorView,
                 onKeyDown = onKeyDown,
                 onKeyUp = onKeyUp,
@@ -696,6 +868,8 @@ fun ToolsBottomSheet(
     onOpenLectern: () -> Unit,
     onOpenChordPad: () -> Unit = {},
     onGiveReference: () -> Unit = {},
+    onStartHoldReference: () -> Unit = {},
+    onStopHoldReference: () -> Unit = {},
     onPlayOnce: () -> Unit = {},
     onToggleLockPitch: () -> Unit = {},
     onReverseHere: () -> Unit = {},
@@ -706,6 +880,12 @@ fun ToolsBottomSheet(
     val ext = LocalVocalCorColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val goingUp = uiState.currentDirection > 0
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (uiState.isHoldingReference) onStopHoldReference()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -773,16 +953,14 @@ fun ToolsBottomSheet(
                 onCheckedChange = onToggleAccompaniment
             )
 
-            if (uiState.isDirectorView) {
-                ToolSwitchRow(
-                    icon = Icons.Filled.Tune,
-                    title = "Modificación vocálica en agudos",
-                    subtitle = "Sugiere ajuste de vocales al superar el pasaje",
-                    checked = uiState.vowelModificationEnabled,
-                    tag = "tool_switch_vowel_mod",
-                    onCheckedChange = onToggleVowelMod
-                )
-            }
+            ToolSwitchRow(
+                icon = Icons.Filled.Tune,
+                title = "Modificación vocálica en agudos",
+                subtitle = "Sugiere ajuste de vocales al superar el pasaje",
+                checked = uiState.vowelModificationEnabled,
+                tag = "tool_switch_vowel_mod",
+                onCheckedChange = onToggleVowelMod
+            )
 
             HorizontalDivider(color = ext.lineSubtle)
 
@@ -851,17 +1029,61 @@ fun ToolsBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StudioActionTile(
-                    icon = Icons.Filled.MusicNote,
-                    label = "Nota",
-                    active = false,
-                    tag = "transport_reference_button",
-                    onClick = {
-                        onDismiss()
-                        onGiveReference()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+                val holdingRef = uiState.isHoldingReference
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (holdingRef) ext.accentAmber.copy(alpha = 0.14f) else ext.surfaceHigh.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, if (holdingRef) ext.accentAmber else ext.lineSubtle),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .testTag("transport_reference_button")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Nota de referencia. Toca para oír o mantén pulsado para sostener."
+                            onClick {
+                                onDismiss()
+                                onGiveReference()
+                                true
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                val quickRelease = withTimeoutOrNull(200L) {
+                                    waitForUpOrCancellation()
+                                }
+                                if (quickRelease != null) {
+                                    onDismiss()
+                                    onGiveReference()
+                                } else {
+                                    onStartHoldReference()
+                                    waitForUpOrCancellation()
+                                    onStopHoldReference()
+                                }
+                            }
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = if (holdingRef) ext.accentAmber else ext.inkSecondary
+                        )
+                        Text(
+                            text = if (holdingRef) "Sonando" else "Nota",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (holdingRef) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 StudioActionTile(
                     icon = Icons.Filled.Replay,
                     label = "Repetir",

@@ -185,7 +185,7 @@ class PlaybackForegroundService : Service() {
         ).build()
 
         builder
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_vocalcor)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setContentIntent(openPending)

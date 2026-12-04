@@ -55,11 +55,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.BreathPhase
 import com.example.model.VocalExercise
+import com.example.ui.BreathAnimState
 import com.example.ui.theme.LocalVocalCorColors
 import com.example.ui.theme.NoteHeroStyle
 import com.example.ui.theme.tabular
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun BreathGuidedPanel(
@@ -79,42 +82,20 @@ fun BreathGuidedPanel(
     breathExhaleBeats: Int = 4,
     breathRestBeats: Int = 2,
     breathContinuousMode: Boolean = false,
+    breathCompletedCycles: Int = 0,
     onSetInhaleBeats: (Int) -> Unit = {},
     onSetHoldBeats: (Int) -> Unit = {},
     onSetExhaleBeats: (Int) -> Unit = {},
     onSetRestBeats: (Int) -> Unit = {},
     onSetContinuousMode: (Boolean) -> Unit = {},
     onApplyBreathPreset: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    onAcceptBreathProgression: () -> Unit = {},
     compact: Boolean = false,
+    breathAnimFlow: StateFlow<BreathAnimState>? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalVocalCorColors.current
-    val pulseTransition = rememberInfiniteTransition(label = "guidedIdleBreath")
-    val idleBreath by pulseTransition.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.72f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "idleBreathScale"
-    )
-
     val isBreathFlow = exercise.id == "breath_flow"
-    val phaseTarget = when {
-        !isBreathFlow -> if (isPlaying) 0.45f + 0.40f * idleBreath else idleBreath * 0.65f
-        breathPhase == BreathPhase.INHALE -> 0.22f + breathPhaseProgress.coerceIn(0f, 1f) * 0.76f
-        breathPhase == BreathPhase.HOLD -> 0.98f
-        breathPhase == BreathPhase.EXHALE -> 0.98f - breathPhaseProgress.coerceIn(0f, 1f) * 0.76f
-        breathPhase == BreathPhase.REST -> 0.22f
-        else -> idleBreath * 0.60f
-    }
-    val breathScale by animateFloatAsState(
-        targetValue = phaseTarget,
-        animationSpec = tween(durationMillis = 120),
-        label = "breathRingScale"
-    )
-
     val ringColor by animateColorAsState(
         targetValue = when (breathPhase) {
             BreathPhase.INHALE -> ext.inTune
@@ -139,87 +120,24 @@ fun BreathGuidedPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier.size(if (compact) 148.dp else 172.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val maxR = size.minDimension / 2f - 8f
-                val haloR = maxR * (0.44f + breathScale * 0.50f)
-
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            ringColor.copy(alpha = if (breathPhase != BreathPhase.IDLE || isPlaying) 0.26f else 0.12f),
-                            Color.Transparent
-                        ),
-                        center = center,
-                        radius = haloR
-                    ),
-                    radius = haloR,
-                    center = center
-                )
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.55f),
-                    radius = maxR * (0.42f + breathScale * 0.44f),
-                    center = center,
-                    style = Stroke(width = 2.6f)
-                )
-                drawCircle(
-                    color = ext.lineSubtle.copy(alpha = 0.65f),
-                    radius = maxR,
-                    center = center,
-                    style = Stroke(width = 4.5f)
-                )
-                val arcProgress = if (isBreathFlow && breathPhase != BreathPhase.IDLE) breathPhaseProgress else timerFrac
-                if (arcProgress > 0.01f) {
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f,
-                        sweepAngle = 360f * arcProgress.coerceIn(0f, 1f),
-                        useCenter = false,
-                        topLeft = Offset(center.x - maxR, center.y - maxR),
-                        size = Size(maxR * 2f, maxR * 2f),
-                        style = Stroke(width = 5.5f, cap = StrokeCap.Round)
-                    )
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (isBreathFlow && breathPhase != BreathPhase.IDLE) {
-                    Text(
-                        text = breathPhase.label.uppercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ringColor,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "$breathPhaseBeat/$breathPhaseTotalBeats",
-                        style = NoteHeroStyle.copy(fontSize = 36.sp, lineHeight = 40.sp).tabular(),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = if (breathPhase == BreathPhase.EXHALE) activeSyllable else "${remainingSec}s",
-                        style = MaterialTheme.typography.labelMedium.tabular(),
-                        color = ext.accentAmber
-                    )
-                } else {
-                    Text(
-                        text = if (isPlaying && remainingSec > 0) "${remainingSec} s" else "${exercise.defaultGuidedSeconds} s",
-                        style = NoteHeroStyle.copy(fontSize = 40.sp, lineHeight = 44.sp).tabular(),
-                        color = if (isPlaying) ext.accentAmber else MaterialTheme.colorScheme.onBackground
-                    )
-                    if (isBreathFlow) {
-                        Text(
-                            text = "${breathInhaleBeats}·${breathHoldBeats}·${breathExhaleBeats}·${breathRestBeats}",
-                            style = MaterialTheme.typography.labelMedium.tabular(),
-                            color = ext.inkSecondary
-                        )
-                    }
-                }
-            }
-        }
+        BreathPhaseRing(
+            exercise = exercise,
+            activeSyllable = activeSyllable,
+            isPlaying = isPlaying,
+            remainingSec = remainingSec,
+            breathPhase = breathPhase,
+            breathPhaseBeat = breathPhaseBeat,
+            breathPhaseTotalBeats = breathPhaseTotalBeats,
+            fallbackProgress = breathPhaseProgress,
+            breathInhaleBeats = breathInhaleBeats,
+            breathHoldBeats = breathHoldBeats,
+            breathExhaleBeats = breathExhaleBeats,
+            breathRestBeats = breathRestBeats,
+            timerFrac = timerFrac,
+            ringColor = ringColor,
+            compact = compact,
+            breathAnimFlow = breathAnimFlow
+        )
 
         Text(
             text = cueText,
@@ -305,7 +223,7 @@ fun BreathGuidedPanel(
             }
 
             if (breathPhase == BreathPhase.EXHALE && !breathContinuousMode) {
-                val showBeats = breathExhaleBeats.coerceIn(4, 16)
+                val showBeats = breathExhaleBeats.coerceIn(4, 24)
                 val activeBeat = beatDotsActive.coerceIn(-1, showBeats - 1)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -395,9 +313,10 @@ fun BreathGuidedPanel(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            Triple("Base 4·2·4", intArrayOf(4, 2, 4, 2), "breath_preset_424"),
-                            Triple("Media 4·4·8", intArrayOf(4, 4, 8, 2), "breath_preset_448"),
-                            Triple("Coro 4·4·12", intArrayOf(4, 4, 12, 2), "breath_preset_4412")
+                            Triple("4·2·8", intArrayOf(4, 2, 8, 2), "breath_preset_428"),
+                            Triple("4·4·12", intArrayOf(4, 4, 12, 2), "breath_preset_4412"),
+                            Triple("4·4·16", intArrayOf(4, 4, 16, 2), "breath_preset_4416"),
+                            Triple("4·4·24", intArrayOf(4, 4, 24, 2), "breath_preset_4424")
                         ).forEach { (label, vals, tag) ->
                             val selected = breathInhaleBeats == vals[0] &&
                                 breathHoldBeats == vals[1] &&
@@ -405,7 +324,7 @@ fun BreathGuidedPanel(
                             OutlinedButton(
                                 onClick = { onApplyBreathPreset(vals[0], vals[1], vals[2], vals[3]) },
                                 shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                                 border = BorderStroke(1.dp, if (selected) ext.accentAmber else ext.lineSubtle),
                                 modifier = Modifier
                                     .weight(1f)
@@ -414,7 +333,7 @@ fun BreathGuidedPanel(
                             ) {
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.tabular(),
                                     color = if (selected) ext.accentAmber else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -454,7 +373,7 @@ fun BreathGuidedPanel(
                             label = "Expulsa",
                             value = breathExhaleBeats,
                             minVal = 4,
-                            maxVal = 16,
+                            maxVal = 24,
                             onStep = { onSetExhaleBeats(breathExhaleBeats + it) },
                             tagPrefix = "breath_exhale",
                             modifier = Modifier.weight(1f)
@@ -488,6 +407,49 @@ fun BreathGuidedPanel(
                             modifier = Modifier.testTag("breath_mode_continuous")
                         ) {
                             Text("Flujo continuo /s/", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    if (breathCompletedCycles >= 3 && breathExhaleBeats < 24) {
+                        val nextTarget = (breathExhaleBeats + 2).coerceAtMost(24)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ext.inTune.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, ext.inTune.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("breath_progression_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "$breathCompletedCycles ciclos listos · ¿Subir expulsión a ${nextTarget}t?",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = onAcceptBreathProgression,
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    border = BorderStroke(1.dp, ext.inTune),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("breath_progression_plus2_button")
+                                ) {
+                                    Text(
+                                        text = "+2t",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ext.inTune,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -546,6 +508,136 @@ private fun BreathBeatStepper(
                     .testTag("${tagPrefix}_plus")
             ) {
                 Icon(Icons.Filled.Add, contentDescription = "Más $label", modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BreathPhaseRing(
+    exercise: VocalExercise,
+    activeSyllable: String,
+    isPlaying: Boolean,
+    remainingSec: Int,
+    breathPhase: BreathPhase,
+    breathPhaseBeat: Int,
+    breathPhaseTotalBeats: Int,
+    fallbackProgress: Float,
+    breathInhaleBeats: Int,
+    breathHoldBeats: Int,
+    breathExhaleBeats: Int,
+    breathRestBeats: Int,
+    timerFrac: Float,
+    ringColor: Color,
+    compact: Boolean,
+    breathAnimFlow: StateFlow<BreathAnimState>?
+) {
+    val ext = LocalVocalCorColors.current
+    val animState = breathAnimFlow?.collectAsStateWithLifecycle()?.value
+    val effectiveProgress = animState?.phaseProgress ?: fallbackProgress
+    val isBreathFlow = exercise.id == "breath_flow"
+    val pulseTransition = rememberInfiniteTransition(label = "guidedIdleBreath")
+    val idleBreath by pulseTransition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "idleBreathScale"
+    )
+    val phaseTarget = when {
+        !isBreathFlow -> if (isPlaying) 0.45f + 0.40f * idleBreath else idleBreath * 0.65f
+        breathPhase == BreathPhase.INHALE -> 0.22f + effectiveProgress.coerceIn(0f, 1f) * 0.76f
+        breathPhase == BreathPhase.HOLD -> 0.98f
+        breathPhase == BreathPhase.EXHALE -> 0.98f - effectiveProgress.coerceIn(0f, 1f) * 0.76f
+        breathPhase == BreathPhase.REST -> 0.22f
+        else -> idleBreath * 0.60f
+    }
+    val breathScale by animateFloatAsState(
+        targetValue = phaseTarget,
+        animationSpec = tween(durationMillis = 120),
+        label = "breathRingScale"
+    )
+
+    Box(
+        modifier = Modifier.size(if (compact) 148.dp else 172.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val maxR = size.minDimension / 2f - 8f
+            val haloR = maxR * (0.44f + breathScale * 0.50f)
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        ringColor.copy(alpha = if (breathPhase != BreathPhase.IDLE || isPlaying) 0.26f else 0.12f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = haloR
+                ),
+                radius = haloR,
+                center = center
+            )
+            drawCircle(
+                color = ringColor.copy(alpha = 0.55f),
+                radius = maxR * (0.42f + breathScale * 0.44f),
+                center = center,
+                style = Stroke(width = 2.6f)
+            )
+            drawCircle(
+                color = ext.lineSubtle.copy(alpha = 0.65f),
+                radius = maxR,
+                center = center,
+                style = Stroke(width = 4.5f)
+            )
+            val arcProgress = if (isBreathFlow && breathPhase != BreathPhase.IDLE) effectiveProgress else timerFrac
+            if (arcProgress > 0.01f) {
+                drawArc(
+                    color = ringColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * arcProgress.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(center.x - maxR, center.y - maxR),
+                    size = Size(maxR * 2f, maxR * 2f),
+                    style = Stroke(width = 5.5f, cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (isBreathFlow && breathPhase != BreathPhase.IDLE) {
+                Text(
+                    text = breathPhase.label.uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ringColor,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "$breathPhaseBeat/$breathPhaseTotalBeats",
+                    style = NoteHeroStyle.copy(fontSize = 36.sp, lineHeight = 40.sp).tabular(),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = if (breathPhase == BreathPhase.EXHALE) activeSyllable else "${remainingSec}s",
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    color = ext.accentAmber
+                )
+            } else {
+                Text(
+                    text = if (isPlaying && remainingSec > 0) "${remainingSec} s" else "${exercise.defaultGuidedSeconds} s",
+                    style = NoteHeroStyle.copy(fontSize = 40.sp, lineHeight = 44.sp).tabular(),
+                    color = if (isPlaying) ext.accentAmber else MaterialTheme.colorScheme.onBackground
+                )
+                if (isBreathFlow) {
+                    Text(
+                        text = "${breathInhaleBeats}·${breathHoldBeats}·${breathExhaleBeats}·${breathRestBeats}",
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        color = ext.inkSecondary
+                    )
+                }
             }
         }
     }
