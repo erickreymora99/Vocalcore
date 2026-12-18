@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.vocalcor.kxmpqr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2
-    versionName = "2.0"
+    versionCode = providers.gradleProperty("appVersionCode").map(String::toInt).getOrElse(2)
+    versionName = providers.gradleProperty("appVersionName").getOrElse("2.0")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
