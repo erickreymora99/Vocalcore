@@ -157,6 +157,7 @@ import com.example.ui.theme.SerifFontFamily
 import com.example.ui.theme.VocalCorTheme
 import com.example.ui.theme.directionalBorder
 import com.example.ui.theme.paperGrainBackground
+import com.example.widget.PianoWidgetAudioController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -167,14 +168,45 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_OPEN_PIANO = "com.example.action.OPEN_PIANO"
+    }
+
     private val viewModel: VocalCorViewModel by viewModels()
+    private val openPianoRequestState = mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == ACTION_OPEN_PIANO) {
+            openPianoRequestState.value = true
+            viewModel.openPianoFromWidget()
+        } else {
+            PianoWidgetAudioController.stopIfActive(this)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val launchedForPiano = savedInstanceState == null && intent?.action == ACTION_OPEN_PIANO
+        if (launchedForPiano) {
+            openPianoRequestState.value = true
+            viewModel.openPianoFromWidget()
+        } else {
+            PianoWidgetAudioController.stopIfActive(this)
+        }
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            var showSplash by rememberSaveable { mutableStateOf(true) }
+            val openPianoRequested by openPianoRequestState
+            var showSplash by rememberSaveable { mutableStateOf(!launchedForPiano) }
+
+            LaunchedEffect(openPianoRequested) {
+                if (openPianoRequested) {
+                    showSplash = false
+                    openPianoRequestState.value = false
+                }
+            }
 
             LaunchedEffect(uiState.settingsLoaded) {
                 if (!showSplash) return@LaunchedEffect

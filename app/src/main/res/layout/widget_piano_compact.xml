@@ -1,0 +1,536 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_piano_bg_light"
+    android:clipToOutline="true"
+    tools:targetApi="s"
+    android:orientation="vertical"
+    android:paddingStart="6dp"
+    android:paddingTop="5dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="6dp">
+
+    <!-- Compact header bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- Last note readout / replay -->
+        <LinearLayout
+            android:id="@+id/note_badge"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_capsule_light"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minWidth="56dp"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:id="@+id/iv_brand"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginEnd="4dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_stat_vocalcor" />
+
+            <TextView
+                android:id="@+id/tv_note"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="serif"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="—"
+                android:textColor="#FF1D1A16"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_subtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#FF5E564B"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Octave stepper -->
+        <LinearLayout
+            android:id="@+id/octave_stepper"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_capsule_light"
+            android:gravity="center_vertical"
+            android:layoutDirection="ltr"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/btn_oct_down"
+                android:layout_width="30dp"
+                android:layout_height="36dp"
+                android:background="@drawable/widget_ripple_light"
+                android:clickable="true"
+                android:contentDescription="@string/widget_piano_prev_octave_cd"
+                android:focusable="true"
+                android:scaleType="center"
+                android:src="@drawable/ic_widget_chevron_left"
+                tools:ignore="TouchTargetSizeCheck" />
+
+            <TextView
+                android:id="@+id/tv_octave"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:minWidth="18dp"
+                android:paddingStart="1dp"
+                android:paddingEnd="1dp"
+                android:text="4"
+                android:textColor="#FF1D1A16"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btn_oct_up"
+                android:layout_width="30dp"
+                android:layout_height="36dp"
+                android:background="@drawable/widget_ripple_light"
+                android:clickable="true"
+                android:contentDescription="@string/widget_piano_next_octave_cd"
+                android:focusable="true"
+                android:scaleType="center"
+                android:src="@drawable/ic_widget_chevron_right"
+                tools:ignore="TouchTargetSizeCheck" />
+        </LinearLayout>
+
+        <!-- Short / sustain mode toggle -->
+        <LinearLayout
+            android:id="@+id/btn_hold"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_pill_light"
+            android:clickable="true"
+            android:contentDescription="@string/widget_piano_hold_cd"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="36dp"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            tools:ignore="TouchTargetSizeCheck">
+
+            <ImageView
+                android:id="@+id/iv_hold"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_note_short" />
+
+            <TextView
+                android:id="@+id/tv_hold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/widget_piano_short"
+                android:textColor="#FF1D1A16"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Stop button (visible while sustaining) -->
+        <FrameLayout
+            android:id="@+id/btn_stop"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_pill_stop_light"
+            android:clickable="true"
+            android:contentDescription="@string/widget_piano_stop_cd"
+            android:focusable="true"
+            android:visibility="gone"
+            tools:ignore="TouchTargetSizeCheck">
+
+            <ImageView
+                android:id="@+id/iv_stop"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_stop" />
+        </FrameLayout>
+
+        <!-- Open full piano in VocalCor -->
+        <FrameLayout
+            android:id="@+id/btn_open"
+            android:layout_width="34dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_pill_light"
+            android:clickable="true"
+            android:contentDescription="@string/widget_piano_open_app_cd"
+            android:focusable="true"
+            tools:ignore="TouchTargetSizeCheck">
+
+            <ImageView
+                android:id="@+id/iv_open"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_open_piano" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Recessed 1-octave keyboard -->
+    <LinearLayout
+        android:id="@+id/keybed_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_keybed_bg_light"
+        android:clipToOutline="true"
+        tools:targetApi="s"
+        android:orientation="vertical"
+        android:paddingStart="1dp"
+        android:paddingTop="1dp"
+        android:paddingEnd="1dp"
+        android:paddingBottom="1dp">
+
+        <!-- Acoustic piano crimson felt rail -->
+        <FrameLayout
+            android:id="@+id/felt_rail"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:background="#FF7D2E2E" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layoutDirection="ltr">
+
+            <!-- 7 white keys -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layoutDirection="ltr"
+                android:orientation="horizontal"
+                android:weightSum="7">
+
+                <TextView
+                    android:id="@+id/key_0"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="0.5dp"
+                    android:layout_marginEnd="0.5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_key_white"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="bottom|center_horizontal"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingBottom="6dp"
+                    android:text="Do4"
+                    android:textColor="#FF1D1A16"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/key_2"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="0.5dp"
+                    android:layout_marginEnd="0.5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_key_white"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="bottom|center_horizontal"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingBottom="6dp"
+                    android:text="Re"
+                    android:textColor="#FF5E564B"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/key_4"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="0.5dp"
+                    android:layout_marginEnd="0.5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_key_white"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="bottom|center_horizontal"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingBottom="6dp"
+                    android:text="Mi"
+                    android:textColor="#FF5E564B"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/key_5"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="0.5dp"
+                    android:layout_marginEnd="0.5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_key_white"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="bottom|center_horizontal"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingBottom="6dp"
+                    android:text="Fa"
+                    android:textColor="#FF5E564B"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/key_7"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="0.5dp"
+                    android:layout_marginEnd="0.5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_key_white"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="bottom|center_horizontal"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingBottom="6dp"
+                    android:text="Sol"
+                    android:textColor="#FF5E564B"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/key_9"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="0.5dp"
+                    android:layout_marginEnd="0.5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_key_white"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="bottom|center_horizontal"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingBottom="6dp"
+                    android:text="La"
+                    android:textColor="#FF5E564B"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/key_11"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="0.5dp"
+                    android:layout_marginEnd="0.5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_key_white"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="bottom|center_horizontal"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingBottom="6dp"
+                    android:text="Si"
+                    android:textColor="#FF5E564B"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- 5 black keys overlay (non-clickable spacers pass touches to white keys) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clickable="false"
+                android:focusable="false"
+                android:orientation="vertical"
+                android:weightSum="100">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="57"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:layoutDirection="ltr"
+                    android:orientation="horizontal"
+                    android:weightSum="700">
+
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="69"
+                        android:clickable="false"
+                        android:focusable="false" />
+
+                    <TextView
+                        android:id="@+id/key_1"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="62"
+                        android:background="@drawable/widget_key_black"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="bottom|center_horizontal"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingBottom="4dp"
+                        android:text=""
+                        android:textColor="#FFEAE2D6"
+                        android:textSize="9sp"
+                        tools:ignore="SmallSp" />
+
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="38"
+                        android:clickable="false"
+                        android:focusable="false" />
+
+                    <TextView
+                        android:id="@+id/key_3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="62"
+                        android:background="@drawable/widget_key_black"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="bottom|center_horizontal"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingBottom="4dp"
+                        android:text=""
+                        android:textColor="#FFEAE2D6"
+                        android:textSize="9sp"
+                        tools:ignore="SmallSp" />
+
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="138"
+                        android:clickable="false"
+                        android:focusable="false" />
+
+                    <TextView
+                        android:id="@+id/key_6"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="62"
+                        android:background="@drawable/widget_key_black"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="bottom|center_horizontal"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingBottom="4dp"
+                        android:text=""
+                        android:textColor="#FFEAE2D6"
+                        android:textSize="9sp"
+                        tools:ignore="SmallSp" />
+
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="38"
+                        android:clickable="false"
+                        android:focusable="false" />
+
+                    <TextView
+                        android:id="@+id/key_8"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="62"
+                        android:background="@drawable/widget_key_black"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="bottom|center_horizontal"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingBottom="4dp"
+                        android:text=""
+                        android:textColor="#FFEAE2D6"
+                        android:textSize="9sp"
+                        tools:ignore="SmallSp" />
+
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="38"
+                        android:clickable="false"
+                        android:focusable="false" />
+
+                    <TextView
+                        android:id="@+id/key_10"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="62"
+                        android:background="@drawable/widget_key_black"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="bottom|center_horizontal"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingBottom="4dp"
+                        android:text=""
+                        android:textColor="#FFEAE2D6"
+                        android:textSize="9sp"
+                        tools:ignore="SmallSp" />
+
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="69"
+                        android:clickable="false"
+                        android:focusable="false" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="43"
+                    android:clickable="false"
+                    android:focusable="false" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

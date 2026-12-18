@@ -18,8 +18,22 @@ import com.example.MainActivity
 import com.example.R
 
 object PlaybackBridge {
+    const val SOURCE_APP = "app"
+    const val SOURCE_WIDGET = "widget"
+
     @Volatile
     var onStopRequested: (() -> Unit)? = null
+
+    @Volatile
+    var onWidgetStopRequested: (() -> Unit)? = null
+
+    @Volatile
+    var activeSource: String? = null
+
+    fun requestStopAll() {
+        onStopRequested?.invoke()
+        onWidgetStopRequested?.invoke()
+    }
 }
 
 /**
@@ -35,20 +49,34 @@ class PlaybackForegroundService : Service() {
         private const val ACTION_STOP = "com.example.action.PLAYBACK_STOP"
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_SUBTITLE = "extra_subtitle"
+        private const val EXTRA_SOURCE = "extra_source"
 
-        fun startOrUpdate(context: Context, title: String, subtitle: String) {
+        fun startOrUpdate(
+            context: Context,
+            title: String,
+            subtitle: String,
+            source: String = PlaybackBridge.SOURCE_APP
+        ) {
+            PlaybackBridge.activeSource = source
             val intent = Intent(context, PlaybackForegroundService::class.java).apply {
                 action = ACTION_START_OR_UPDATE
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_SUBTITLE, subtitle)
+                putExtra(EXTRA_SOURCE, source)
             }
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: Throwable) {
+                if (PlaybackBridge.activeSource == source) {
+                    PlaybackBridge.activeSource = null
+                }
             }
         }
 
-        fun stop(context: Context) {
+        fun stop(context: Context, source: String = PlaybackBridge.SOURCE_APP) {
+            val current = PlaybackBridge.activeSource
+            if (current != null && current != source) return
+            PlaybackBridge.activeSource = null
             val intent = Intent(context, PlaybackForegroundService::class.java)
             try {
                 context.stopService(intent)
@@ -65,11 +93,11 @@ class PlaybackForegroundService : Service() {
         mediaSession = MediaSession(this, "VocalCorSession").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onStop() {
-                    PlaybackBridge.onStopRequested?.invoke()
+                    PlaybackBridge.requestStopAll()
                 }
 
                 override fun onPause() {
-                    PlaybackBridge.onStopRequested?.invoke()
+                    PlaybackBridge.requestStopAll()
                 }
             })
             isActive = true
@@ -78,11 +106,13 @@ class PlaybackForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            PlaybackBridge.onStopRequested?.invoke()
+            PlaybackBridge.activeSource = null
+            PlaybackBridge.requestStopAll()
             stopSelf()
             return START_NOT_STICKY
         }
 
+        PlaybackBridge.activeSource = intent?.getStringExtra(EXTRA_SOURCE) ?: PlaybackBridge.SOURCE_APP
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
         val subtitle = intent?.getStringExtra(EXTRA_SUBTITLE) ?: "Ensayo vocal en curso"
 
@@ -113,6 +143,7 @@ class PlaybackForegroundService : Service() {
         } catch (_: Throwable) {
         }
         mediaSession = null
+        PlaybackBridge.activeSource = null
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

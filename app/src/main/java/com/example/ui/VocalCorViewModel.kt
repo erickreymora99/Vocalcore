@@ -46,6 +46,9 @@ import com.example.model.VocalRoutine
 import com.example.model.VoicePart
 import com.example.model.VoiceZoneStatus
 import com.example.model.VowelIpaPreference
+import com.example.widget.PianoWidgetAudioController
+import com.example.widget.PianoWidgetProvider
+import com.example.widget.PianoWidgetStateStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -466,7 +469,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
                     pedagogyOpen = saved.pedagogyOpen,
                     satbEnabled = saved.satbEnabled,
                     voices = hydratedVoices,
-                    showOnboarding = !saved.onboardingCompleted,
+                    showOnboarding = !saved.onboardingCompleted && !s.showPianoSheet,
                     bluetoothSpeakerMode = saved.bluetoothSpeakerMode,
                     monoSpeakerOutput = saved.monoSpeakerOutput,
                     bluetoothLatencyMs = saved.bluetoothLatencyMs,
@@ -507,6 +510,9 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
             synth.setWideStereoChoir(saved.wideStereoChoir)
             synth.setMonoSpeakerMode(saved.monoSpeakerOutput)
             synth.setBluetoothSpeakerMode(saved.bluetoothSpeakerMode || _uiState.value.bluetoothOutputDetected)
+            if (PianoWidgetStateStore.syncFromStoredSettings(appContext, saved)) {
+                PianoWidgetProvider.refreshAll(appContext)
+            }
             val sf2Res = withContext(Dispatchers.IO) { synth.initSoundFont(appContext) }
             if (sf2Res.loaded) {
                 _uiState.update {
@@ -573,65 +579,67 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     private fun persist(onboardingCompleted: Boolean = true) {
         val s = _uiState.value
         viewModelScope.launch {
-            prefsRepo.saveSettings(
-                StoredSettings(
-                    role = s.role,
-                    themeMode = s.themeMode,
-                    noteNotation = s.noteNotation,
-                    timbre = s.timbre,
-                    ambience = s.ambience,
-                    tuningSystem = s.tuningSystem,
-                    a4Hz = s.a4Hz,
-                    bpm = s.bpm,
-                    exerciseIndex = s.exerciseIndex,
-                    stepSemitones = s.stepSemitones,
-                    sweepDirection = s.sweepDirection,
-                    guideVoiceMode = s.guideMode,
-                    bridgeEnabled = s.bridgeEnabled,
-                    cadenceEnabled = s.cadenceEnabled,
-                    manualJumpAlert = s.manualJumpAlert,
-                    hapticEnabled = s.hapticEnabled,
-                    accompanimentEnabled = s.accompanimentEnabled,
-                    guideMix = s.guideMix,
-                    satbChordMode = s.satbChordMode,
-                    directorFocus = s.directorFocus,
-                    welcomeChimeEnabled = s.welcomeChimeEnabled,
-                    lastWelcomeChimeMs = s.lastWelcomeChimeMs,
-                    wideStereoChoir = s.wideStereoChoirEnabled,
-                    portamentoEnabled = s.portamentoEnabled,
-                    breathPulseEnabled = s.breathPulseAudioEnabled,
-                    backgroundPlaybackEnabled = s.backgroundPlaybackEnabled,
-                    showPiano = s.showPiano,
-                    showSatb = s.showSatb,
-                    showControls = s.showControls,
-                    pedagogyOpen = s.pedagogyOpen,
-                    satbEnabled = s.satbEnabled,
-                    voiceLowBounds = s.voices.map { it.loFull },
-                    voiceHighBounds = s.voices.map { it.hiFull },
-                    customSoundFontName = s.customSoundFontName,
-                    onboardingCompleted = onboardingCompleted,
-                    bluetoothSpeakerMode = s.bluetoothSpeakerMode,
-                    monoSpeakerOutput = s.monoSpeakerOutput,
-                    bluetoothLatencyMs = s.bluetoothLatencyMs,
-                    directorStepPauseEnabled = s.directorStepPauseEnabled,
-                    breathInhaleBeats = s.breathInhaleBeats,
-                    breathHoldBeats = s.breathHoldBeats,
-                    breathExhaleBeats = s.breathExhaleBeats,
-                    breathRestBeats = s.breathRestBeats,
-                    breathContinuousMode = s.breathContinuousMode,
-                    breathCompletedCycles = s.breathCompletedCycles,
-                    directorSessionNote = s.directorSessionNote,
-                    tunerToleranceCents = s.tunerToleranceCents,
-                    tunerShowAfterPhrase = s.tunerShowAfterPhrase,
-                    sovtDurationSec = s.sovtDurationSec,
-                    showEvidenceLevel = s.showEvidenceLevel,
-                    vowelIpaPreference = s.vowelIpaPreference,
-                    vowelModificationEnabled = s.vowelModificationEnabled,
-                    passaggioZones = s.passaggioZones,
-                    autoDemoFirstRep = s.autoDemoFirstRep,
-                    satbVoiceWeights = s.satbVoiceWeights
-                )
+            val stored = StoredSettings(
+                role = s.role,
+                themeMode = s.themeMode,
+                noteNotation = s.noteNotation,
+                timbre = s.timbre,
+                ambience = s.ambience,
+                tuningSystem = s.tuningSystem,
+                a4Hz = s.a4Hz,
+                bpm = s.bpm,
+                exerciseIndex = s.exerciseIndex,
+                stepSemitones = s.stepSemitones,
+                sweepDirection = s.sweepDirection,
+                guideVoiceMode = s.guideMode,
+                bridgeEnabled = s.bridgeEnabled,
+                cadenceEnabled = s.cadenceEnabled,
+                manualJumpAlert = s.manualJumpAlert,
+                hapticEnabled = s.hapticEnabled,
+                accompanimentEnabled = s.accompanimentEnabled,
+                guideMix = s.guideMix,
+                satbChordMode = s.satbChordMode,
+                directorFocus = s.directorFocus,
+                welcomeChimeEnabled = s.welcomeChimeEnabled,
+                lastWelcomeChimeMs = s.lastWelcomeChimeMs,
+                wideStereoChoir = s.wideStereoChoirEnabled,
+                portamentoEnabled = s.portamentoEnabled,
+                breathPulseEnabled = s.breathPulseAudioEnabled,
+                backgroundPlaybackEnabled = s.backgroundPlaybackEnabled,
+                showPiano = s.showPiano,
+                showSatb = s.showSatb,
+                showControls = s.showControls,
+                pedagogyOpen = s.pedagogyOpen,
+                satbEnabled = s.satbEnabled,
+                voiceLowBounds = s.voices.map { it.loFull },
+                voiceHighBounds = s.voices.map { it.hiFull },
+                customSoundFontName = s.customSoundFontName,
+                onboardingCompleted = onboardingCompleted,
+                bluetoothSpeakerMode = s.bluetoothSpeakerMode,
+                monoSpeakerOutput = s.monoSpeakerOutput,
+                bluetoothLatencyMs = s.bluetoothLatencyMs,
+                directorStepPauseEnabled = s.directorStepPauseEnabled,
+                breathInhaleBeats = s.breathInhaleBeats,
+                breathHoldBeats = s.breathHoldBeats,
+                breathExhaleBeats = s.breathExhaleBeats,
+                breathRestBeats = s.breathRestBeats,
+                breathContinuousMode = s.breathContinuousMode,
+                breathCompletedCycles = s.breathCompletedCycles,
+                directorSessionNote = s.directorSessionNote,
+                tunerToleranceCents = s.tunerToleranceCents,
+                tunerShowAfterPhrase = s.tunerShowAfterPhrase,
+                sovtDurationSec = s.sovtDurationSec,
+                showEvidenceLevel = s.showEvidenceLevel,
+                vowelIpaPreference = s.vowelIpaPreference,
+                vowelModificationEnabled = s.vowelModificationEnabled,
+                passaggioZones = s.passaggioZones,
+                autoDemoFirstRep = s.autoDemoFirstRep,
+                satbVoiceWeights = s.satbVoiceWeights
             )
+            prefsRepo.saveSettings(stored)
+            if (PianoWidgetStateStore.syncFromStoredSettings(appContext, stored)) {
+                PianoWidgetProvider.refreshAll(appContext)
+            }
         }
     }
 
@@ -1075,6 +1083,24 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun setShowPianoSheet(show: Boolean) {
         _uiState.update { it.copy(showPianoSheet = show) }
+    }
+
+    fun openPianoFromWidget() {
+        PianoWidgetAudioController.stopIfActive(appContext)
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.STUDIO,
+                isLecternMode = false,
+                showOnboarding = false,
+                showQuickRolePicker = false,
+                showToolsSheet = false,
+                showControlsSheet = false,
+                showChordPadSheet = false,
+                showExercisePicker = false,
+                showRootPicker = false,
+                showPianoSheet = true
+            )
+        }
     }
 
     fun setShowChordPadSheet(show: Boolean) {
@@ -2325,6 +2351,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun togglePlay() {
         triggerHaptic()
+        PianoWidgetAudioController.stopIfActive(appContext)
         stopAllHeldReferences()
         val s = _uiState.value
         if (s.isPlaying) {
@@ -2362,6 +2389,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
 
     fun playOnce() {
         triggerHaptic()
+        PianoWidgetAudioController.stopIfActive(appContext)
         stopAllHeldReferences()
         val s = _uiState.value
         if (!anyFit(s.rootMidi, s)) {
@@ -2612,6 +2640,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startHoldReferenceNote() {
+        PianoWidgetAudioController.stopIfActive(appContext)
         val s = _uiState.value
         if (s.isPlaying) {
             halt("", hard = true)
@@ -2743,6 +2772,7 @@ class VocalCorViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun launchCurrentPattern(seamlessFromPrevious: Boolean = false) {
+        PianoWidgetAudioController.stopIfActive(appContext)
         sequenceJob?.cancel()
         val s = _uiState.value
         val ex = s.currentExercise

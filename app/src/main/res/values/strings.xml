@@ -7,4 +7,26 @@
     <string name="privacy_title">Política de privacidad</string>
     <string name="privacy_body" formatted="false">VocalCor procesa el audio del micrófono al 100% en tiempo real dentro de tu dispositivo usando detección matemática de frecuencia (YIN). La función «Escúchate» conserva únicamente los últimos segundos en memoria RAM temporal y nunca escribe archivos de audio ni transmite datos. Tus preferencias de cuerda y rangos se guardan localmente en tu teléfono.</string>
     <string name="cd_tuning_fork_logo">Emblema de VocalCor</string>
+    <string name="widget_piano_label">Piano de referencia</string>
+    <string name="widget_piano_description">Toca cualquier nota al instante con un piano de una octava, cambio de octava y tono sostenido.</string>
+    <string name="widget_piano_prev_octave_cd">Bajar una octava</string>
+    <string name="widget_piano_next_octave_cd">Subir una octava</string>
+    <string name="widget_piano_hold_cd">Modo nota corta. Toca para sostener las notas</string>
+    <string name="widget_piano_hold_on_cd">Modo sostener activado. Toca para volver a nota corta</string>
+    <string name="widget_piano_stop_cd">Silenciar nota</string>
+    <string name="widget_piano_open_app_cd">Abrir piano completo en VocalCor</string>
+    <string name="widget_piano_replay_cd">Repetir nota %1$s</string>
+    <string name="widget_piano_play_key_cd">Tocar %1$s</string>
+    <string name="widget_piano_octave_cd">Octava %1$d</string>
+    <string name="widget_piano_octave_short">Oct %1$d</string>
+    <string name="widget_piano_short">Corto</string>
+    <string name="widget_piano_hold">Sostener</string>
+    <string name="widget_piano_hold_short">Sost.</string>
+    <string name="widget_piano_stop">Parar</string>
+    <string name="widget_piano_ready">Toca una nota</string>
+    <string name="widget_piano_sustaining">Sostenida</string>
+    <string name="widget_piano_freq_fmt">%1$s Hz</string>
+    <string name="widget_piano_a4_fmt">La %1$d Hz</string>
+    <string name="widget_piano_notification_title">VocalCor · %1$s</string>
+    <string name="widget_piano_notification_subtitle">Nota sostenida desde el widget</string>
 </resources>
